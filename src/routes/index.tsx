@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 import gsap from "gsap";
 
 export const Route = createFileRoute("/")({
@@ -17,7 +17,7 @@ export const Route = createFileRoute("/")({
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
         rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Anton&family=Playfair+Display:wght@700;900&display=swap",
+        href: "https://fonts.googleapis.com/css2?family=Anton&family=Bebas+Neue&family=Playfair+Display:wght@700;900&display=swap",
       },
     ],
   }),
@@ -37,8 +37,36 @@ type TextBounds = {
   centerY: number;
 };
 
+type SectionId = "home" | "about" | "projects" | "skills" | "contact";
+
+const NAV_ITEMS: { id: SectionId; label: string; icon: SectionId }[] = [
+  { id: "home", label: "Home", icon: "home" },
+  { id: "about", label: "About", icon: "about" },
+  { id: "projects", label: "Projects", icon: "projects" },
+  { id: "skills", label: "Skills", icon: "skills" },
+  { id: "contact", label: "Contact", icon: "contact" },
+];
+
+const ABOUT_PARAGRAPHS = [
+  "I'm S. Mohamed Harish, an aspiring developer with a keen interest in design, technology and creative problem-solving.",
+  "I enjoy crafting intuitive digital experiences, exploring modern web design and bringing ideas to life through code.",
+  "With a growing foundation in Java and programming, I'm driven to understand not just how things look, but how they work.",
+  "I believe in continuous learning, thoughtful creation and building things that make an impression.",
+];
+const ABOUT_TAGLINE = "TURNING CREATIVE VISION INTO MEANINGFUL EXPERIENCES";
+
 function Index() {
   const root = useRef<HTMLDivElement>(null);
+  const reveal = useRef<HTMLElement>(null);
+  const sectionView = useRef<HTMLDivElement>(null);
+  const menuTrack = useRef<HTMLDivElement>(null);
+  const menuUnderline = useRef<HTMLSpanElement>(null);
+  const transitionLocked = useRef(false);
+  const firstView = useRef(true);
+  const tabOpening = useRef(false);
+  const [introComplete, setIntroComplete] = useState(false);
+  const [activeSection, setActiveSection] = useState<SectionId>("home");
+  const [displaySection, setDisplaySection] = useState<SectionId>("home");
 
   useEffect(() => {
     const el = root.current;
@@ -68,14 +96,146 @@ function Index() {
         .to(".stroke-text", { opacity: 0, duration: 1.5, ease: "power1.out" }, 13.2)
         .fromTo(".sweep", { xPercent: 0 }, { xPercent: 100, duration: 2, ease: "power2.inOut" }, 16.2);
     }, el);
-    return () => ctx.revert();
+    const readyTimer = window.setTimeout(() => setIntroComplete(true), 18600);
+    return () => {
+      window.clearTimeout(readyTimer);
+      ctx.revert();
+    };
   }, []);
+
+  useEffect(() => {
+    if (!introComplete) return;
+    const moveUnderline = () => {
+      const activeButton = menuTrack.current?.querySelector<HTMLButtonElement>(
+        `[data-section="${activeSection}"]`,
+      );
+      if (!activeButton || !menuUnderline.current) return;
+      gsap.to(menuUnderline.current, {
+        x: activeButton.offsetLeft,
+        width: activeButton.offsetWidth,
+        duration: 0.45,
+        ease: "power3.out",
+      });
+    };
+    moveUnderline();
+    window.addEventListener("resize", moveUnderline);
+    return () => window.removeEventListener("resize", moveUnderline);
+  }, [activeSection, introComplete]);
+
+  useEffect(() => {
+    const view = sectionView.current;
+    if (!view) return;
+    if (firstView.current) {
+      firstView.current = false;
+      return;
+    }
+    if (tabOpening.current) {
+      tabOpening.current = false;
+      return;
+    }
+    gsap.fromTo(
+      view,
+      { rotationY: -90, opacity: 0 },
+      {
+        rotationY: 0,
+        opacity: 1,
+        duration: 0.5,
+        ease: "power3.inOut",
+        onComplete: () => {
+          transitionLocked.current = false;
+        },
+      },
+    );
+    return () => {
+      if (!tabOpening.current) gsap.killTweensOf(view);
+    };
+  }, [displaySection]);
+
+  const selectSection = useCallback((section: SectionId) => {
+    if (section === activeSection || transitionLocked.current) return;
+    transitionLocked.current = true;
+    setActiveSection(section);
+    const currentView = sectionView.current;
+    if (!currentView) {
+      setDisplaySection(section);
+      transitionLocked.current = false;
+      return;
+    }
+    if (section === "about" && tabOpening.current) {
+      setDisplaySection(section);
+      gsap
+        .timeline({
+          onComplete: () => {
+            transitionLocked.current = false;
+          },
+        })
+        .to(reveal.current, { yPercent: -100, duration: 1.2, ease: "power3.inOut" }, 0)
+        .fromTo(
+          currentView,
+          { yPercent: 100 },
+          { yPercent: 0, duration: 1.2, ease: "power3.inOut" },
+          0,
+        );
+      return;
+    }
+    gsap.to(currentView, {
+      rotationY: 90,
+      opacity: 0,
+      duration: 0.5,
+      ease: "power3.inOut",
+      onComplete: () => {
+        if (section === "home" && reveal.current) gsap.set(reveal.current, { yPercent: 0 });
+        setDisplaySection(section);
+      },
+    });
+  }, [activeSection]);
+
+  const scrollToAbout = useCallback(() => {
+    if (!introComplete || activeSection !== "home" || transitionLocked.current) return;
+    tabOpening.current = true;
+    selectSection("about");
+  }, [activeSection, introComplete, selectSection]);
+
+  useEffect(() => {
+    if (!introComplete) return;
+    let touchStartY = 0;
+    const onWheel = (event: WheelEvent) => {
+      if (event.deltaY <= 0) return;
+      if (event.target instanceof Element && event.target.closest(".floating-menu")) return;
+      if (activeSection === "home") event.preventDefault();
+      scrollToAbout();
+    };
+    const onTouchStart = (event: TouchEvent) => {
+      touchStartY = event.touches[0]?.clientY ?? 0;
+    };
+    const onTouchEnd = (event: TouchEvent) => {
+      if (event.target instanceof Element && event.target.closest(".floating-menu")) return;
+      const touchEndY = event.changedTouches[0]?.clientY ?? touchStartY;
+      if (touchStartY - touchEndY > 48) scrollToAbout();
+    };
+    const onTouchMove = (event: TouchEvent) => {
+      if (activeSection !== "home") return;
+      if (event.target instanceof Element && event.target.closest(".floating-menu")) return;
+      const currentY = event.touches[0]?.clientY ?? touchStartY;
+      if (touchStartY - currentY > 8) event.preventDefault();
+    };
+    window.addEventListener("wheel", onWheel, { passive: false });
+    window.addEventListener("touchstart", onTouchStart, { passive: true });
+    window.addEventListener("touchmove", onTouchMove, { passive: false });
+    window.addEventListener("touchend", onTouchEnd, { passive: true });
+    return () => {
+      window.removeEventListener("wheel", onWheel);
+      window.removeEventListener("touchstart", onTouchStart);
+      window.removeEventListener("touchmove", onTouchMove);
+      window.removeEventListener("touchend", onTouchEnd);
+    };
+  }, [introComplete, activeSection, scrollToAbout]);
 
   return (
     <div ref={root} className="intro-root">
       <style>{css}</style>
 
-      <section className="reveal" aria-label="S. Mohamed Harish">
+      <section className="reveal" ref={reveal} aria-label="S. Mohamed Harish">
         <NameSvg id="d" lines={DESKTOP_LINES} />
         <NameSvg id="m" lines={MOBILE_LINES} />
       </section>
@@ -88,7 +248,448 @@ function Index() {
           <div className="bar-wrap"><div className="bar" /></div>
         </div>
       </section>
+
+      <div className="app-shell">
+        <header className={`app-header${introComplete ? " menu-ready" : ""}`}>
+          <nav className="floating-menu" aria-label="Main navigation" aria-hidden={!introComplete}>
+            <div className="menu-items" ref={menuTrack}>
+              {NAV_ITEMS.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`menu-item${activeSection === item.id ? " is-active" : ""}`}
+                  data-section={item.id}
+                  aria-label={item.label}
+                  aria-current={activeSection === item.id ? "page" : undefined}
+                  onClick={() => selectSection(item.id)}
+                  onPointerMove={(event) => tiltMenuIcon(event)}
+                  onPointerLeave={(event) => resetMenuIcon(event)}
+                >
+                  <span className="menu-label" aria-hidden="true">{item.label}</span>
+                  <span className="menu-icon"><NavIcon name={item.icon} /></span>
+                </button>
+              ))}
+              <span className="menu-underline" ref={menuUnderline} aria-hidden="true" />
+            </div>
+          </nav>
+        </header>
+
+        <main className="portfolio-stage" aria-live="polite">
+          <div
+            ref={sectionView}
+            className={`portfolio-view view-${displaySection}`}
+            style={{ transformOrigin: "50% 50%" }}
+          >
+            {displaySection === "about" ? (
+              <AboutView />
+            ) : displaySection === "home" ? (
+              <div className="home-view" aria-hidden="true" />
+            ) : (
+              <section className="coming-soon-card" aria-label={`${NAV_ITEMS.find((item) => item.id === displaySection)?.label} section`}>
+                <p>Coming soon</p>
+              </section>
+            )}
+          </div>
+        </main>
+      </div>
     </div>
+  );
+}
+
+function tiltMenuIcon(event: PointerEvent<HTMLButtonElement>) {
+  const bounds = event.currentTarget.getBoundingClientRect();
+  const x = ((event.clientX - bounds.left) / bounds.width - 0.5) * 12;
+  const y = ((event.clientY - bounds.top) / bounds.height - 0.5) * -12;
+  event.currentTarget.style.setProperty("--tilt-x", `${x}deg`);
+  event.currentTarget.style.setProperty("--tilt-y", `${y}deg`);
+}
+
+function resetMenuIcon(event: PointerEvent<HTMLButtonElement>) {
+  event.currentTarget.style.removeProperty("--tilt-x");
+  event.currentTarget.style.removeProperty("--tilt-y");
+}
+
+function NavIcon({ name }: { name: SectionId }) {
+  const shared = {
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.6,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    "aria-hidden": true as const,
+  };
+  switch (name) {
+    case "home":
+      return <svg {...shared}><path d="m3.5 10 8.5-7 8.5 7" /><path d="M5.5 9v11h13V9M9.5 20v-6h5v6" /></svg>;
+    case "about":
+      return <svg {...shared}><circle cx="12" cy="8" r="3.3" /><path d="M5 20c.7-3.4 3.1-5.2 7-5.2s6.3 1.8 7 5.2" /></svg>;
+    case "projects":
+      return <svg {...shared}><path d="M3.5 7.5h7l2 2h8v9.8H3.5z" /><path d="M3.5 7.5V5.8h6l2 1.7" /></svg>;
+    case "skills":
+      return <svg {...shared}><path d="m8.5 7-5 5 5 5M15.5 7l5 5-5 5M13.5 4l-3 16" /></svg>;
+    case "contact":
+      return <svg {...shared}><rect x="3.5" y="5.5" width="17" height="13" rx="1.8" /><path d="m4.5 7 7.5 6 7.5-6" /></svg>;
+  }
+}
+
+function AboutView() {
+  const about = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const element = about.current;
+    if (!element) return;
+    let cleanupScratch = () => {};
+    const context = gsap.context(() => {
+      const photo = element.querySelector<HTMLElement>(".about-photo-card");
+      const floatCard = element.querySelector<HTMLElement>(".scratch-card-float");
+      const cardFrame = element.querySelector<HTMLElement>(".scratch-card-frame");
+      const ring = element.querySelector<HTMLElement>(".scratch-ring");
+      const scratchCanvas = element.querySelector<HTMLCanvasElement>(".scratch-canvas");
+      const scratchFront = element.querySelector<HTMLElement>(".scratch-front");
+      const headingCharacters = gsap.utils.toArray<HTMLElement>(".about-heading-letter", element);
+      const headingCursors = gsap.utils.toArray<HTMLElement>(".about-heading-letter .about-cursor-marker", element);
+      const tagline = element.querySelector<HTMLElement>(".about-tagline");
+      const taglineCharacters = gsap.utils.toArray<HTMLElement>(".about-tagline-letter", element);
+      const paragraphCharacters = ABOUT_PARAGRAPHS.map((_, index) =>
+        gsap.utils.toArray<HTMLElement>(`.about-paragraph-${index + 1} .about-type-char`, element),
+      );
+      const paragraphCursors = ABOUT_PARAGRAPHS.map((_, index) =>
+        gsap.utils.toArray<HTMLElement>(
+          `.about-paragraph-${index + 1} .about-type-char .about-cursor-marker`,
+          element,
+        ),
+      );
+      const timeline = gsap.timeline();
+      let activeCursor: HTMLElement | null = null;
+      const typeCharacters = (
+        characters: HTMLElement[],
+        cursors: HTMLElement[],
+        startAt = timeline.duration(),
+      ) => {
+        characters.forEach((character, index) => {
+          const position = startAt + index * 0.04;
+          const cursor = cursors[index];
+          if (!cursor) throw new Error("About typewriter cursor markup is incomplete.");
+          const previousCursor = activeCursor;
+          timeline.to(character, { autoAlpha: 1, duration: 0.001, ease: "none" }, position);
+          timeline.set(cursor, { autoAlpha: 1 }, position + 0.001);
+          if (previousCursor) timeline.set(previousCursor, { autoAlpha: 0 }, position + 0.001);
+          activeCursor = cursor;
+        });
+      };
+
+      if (photo) {
+        timeline.fromTo(
+          photo,
+          { autoAlpha: 0, y: 18 },
+          { autoAlpha: 1, y: 0, duration: 0.8, ease: "power2.out" },
+          0,
+        );
+      }
+      typeCharacters(headingCharacters, headingCursors, 0);
+      timeline.to({}, { duration: 0.4 });
+      paragraphCharacters.forEach((characters, index) => {
+        const cursors = paragraphCursors[index];
+        if (!cursors) throw new Error("About paragraph cursor markup is incomplete.");
+        typeCharacters(characters, cursors);
+        if (index < paragraphCharacters.length - 1) timeline.to({}, { duration: 0.4 });
+      });
+      if (tagline && taglineCharacters.length) {
+        let mergeOffsets: Array<{ x: number; y: number }> = [];
+        const measureMergeOffsets = () => {
+          const taglineBounds = tagline.getBoundingClientRect();
+          const centerX = taglineBounds.left + taglineBounds.width / 2;
+          const centerY = taglineBounds.top + taglineBounds.height / 2;
+          mergeOffsets = taglineCharacters.map((character) => {
+            const bounds = character.getBoundingClientRect();
+            return {
+              x: centerX - (bounds.left + bounds.width / 2),
+              y: centerY - (bounds.top + bounds.height / 2),
+            };
+          });
+        };
+        timeline
+          .fromTo(
+            taglineCharacters,
+            { autoAlpha: 0, y: -window.innerHeight },
+            {
+              autoAlpha: 1,
+              y: 0,
+              duration: 1.2,
+              stagger: { each: 0.15, from: "start" },
+              ease: "power2.out",
+            },
+          )
+          .call(measureMergeOffsets)
+          .to(taglineCharacters, {
+            x: (index) => mergeOffsets[index]?.x ?? 0,
+            y: (index) => mergeOffsets[index]?.y ?? 0,
+            scaleX: 0.08,
+            scaleY: 0.12,
+            duration: 0.4,
+            ease: "power3.in",
+          })
+          .to(taglineCharacters, {
+            x: 0,
+            y: 0,
+            scaleX: 1,
+            scaleY: 1,
+            duration: 0.35,
+            ease: "back.out(1.7)",
+          });
+      }
+
+      if (floatCard) {
+        gsap.fromTo(
+          floatCard,
+          { y: 6, rotation: -1.5 },
+          { y: -6, rotation: 1.5, duration: 2, ease: "sine.inOut", repeat: -1, yoyo: true },
+        );
+      }
+      if (ring) gsap.to(ring, { rotation: 360, duration: 4, ease: "none", repeat: -1 });
+
+      if (cardFrame && scratchCanvas && scratchFront) {
+        const frontContext = scratchCanvas.getContext("2d");
+        const scratchMask = document.createElement("canvas");
+        const maskContext = scratchMask.getContext("2d");
+        if (!frontContext || !maskContext) throw new Error("Unable to initialize the About scratch card canvas.");
+
+        const ringColors = ["#ff3b4f", "#22c55e", "#3b82f6"] as const;
+        let ringColor: string = ringColors[0];
+        let revealed = false;
+        let activePointer: number | null = null;
+        let lastPoint: { x: number; y: number } | null = null;
+        let lastScratchTime = 0;
+        let totalScratchTime = 0;
+        let pixelRatio = 1;
+
+        const drawFace = () => {
+          const width = scratchCanvas.width;
+          const height = scratchCanvas.height;
+          if (!width || !height) return;
+          frontContext.globalCompositeOperation = "source-over";
+          frontContext.clearRect(0, 0, width, height);
+          frontContext.fillStyle = "#0b0b0e";
+          frontContext.fillRect(0, 0, width, height);
+
+          const centerX = width / 2;
+          const centerY = height / 2;
+          frontContext.beginPath();
+          frontContext.arc(centerX, centerY, Math.min(width, height) * 0.24, 0, Math.PI * 2);
+          frontContext.strokeStyle = ringColor;
+          frontContext.lineWidth = 4 * pixelRatio;
+          frontContext.stroke();
+          frontContext.fillStyle = "#ffffff";
+          frontContext.font = `700 ${96 * pixelRatio}px "Bebas Neue", Impact, sans-serif`;
+          frontContext.textAlign = "center";
+          frontContext.textBaseline = "middle";
+          frontContext.fillText("MH", centerX, centerY + 4 * pixelRatio);
+
+          frontContext.globalCompositeOperation = "destination-out";
+          frontContext.drawImage(scratchMask, 0, 0);
+          frontContext.globalCompositeOperation = "source-over";
+        };
+
+        const resizeCanvas = () => {
+          const cssWidth = scratchCanvas.clientWidth;
+          const cssHeight = scratchCanvas.clientHeight;
+          if (!cssWidth || !cssHeight) return;
+          const previousMask = document.createElement("canvas");
+          previousMask.width = scratchMask.width;
+          previousMask.height = scratchMask.height;
+          if (previousMask.width && previousMask.height) {
+            const previousContext = previousMask.getContext("2d");
+            if (!previousContext) throw new Error("Unable to preserve scratch card progress.");
+            previousContext.drawImage(scratchMask, 0, 0);
+          }
+          pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+          const width = Math.round(cssWidth * pixelRatio);
+          const height = Math.round(cssHeight * pixelRatio);
+          scratchCanvas.width = width;
+          scratchCanvas.height = height;
+          scratchMask.width = width;
+          scratchMask.height = height;
+          if (previousMask.width && previousMask.height) {
+            maskContext.drawImage(previousMask, 0, 0, previousMask.width, previousMask.height, 0, 0, width, height);
+          }
+          drawFace();
+        };
+
+        const revealPhoto = () => {
+          if (revealed) return;
+          revealed = true;
+          activePointer = null;
+          gsap.to(scratchFront, { autoAlpha: 0, duration: 0.6, ease: "power2.out" });
+        };
+
+        const updateScratchTime = (now: number) => {
+          if (!lastScratchTime) lastScratchTime = now;
+          totalScratchTime += now - lastScratchTime;
+          lastScratchTime = now;
+          if (totalScratchTime >= 3000) revealPhoto();
+        };
+
+        const eraseAt = (event: globalThis.PointerEvent) => {
+          const bounds = scratchCanvas.getBoundingClientRect();
+          const point = {
+            x: ((event.clientX - bounds.left) / bounds.width) * scratchCanvas.width,
+            y: ((event.clientY - bounds.top) / bounds.height) * scratchCanvas.height,
+          };
+          maskContext.globalCompositeOperation = "source-over";
+          maskContext.strokeStyle = "#ffffff";
+          maskContext.fillStyle = "#ffffff";
+          maskContext.lineWidth = 48 * pixelRatio;
+          maskContext.lineCap = "round";
+          maskContext.lineJoin = "round";
+          if (lastPoint) {
+            maskContext.beginPath();
+            maskContext.moveTo(lastPoint.x, lastPoint.y);
+            maskContext.lineTo(point.x, point.y);
+            maskContext.stroke();
+          } else {
+            maskContext.beginPath();
+            maskContext.arc(point.x, point.y, 24 * pixelRatio, 0, Math.PI * 2);
+            maskContext.fill();
+          }
+          lastPoint = point;
+          drawFace();
+        };
+
+        const onPointerDown = (event: globalThis.PointerEvent) => {
+          if (revealed || activePointer !== null) return;
+          event.preventDefault();
+          activePointer = event.pointerId;
+          lastScratchTime = performance.now();
+          lastPoint = null;
+          scratchCanvas.setPointerCapture(event.pointerId);
+          eraseAt(event);
+        };
+        const onPointerMove = (event: globalThis.PointerEvent) => {
+          if (revealed || activePointer !== event.pointerId) return;
+          updateScratchTime(performance.now());
+          eraseAt(event);
+        };
+        const onPointerEnd = (event: globalThis.PointerEvent) => {
+          if (activePointer !== event.pointerId) return;
+          updateScratchTime(performance.now());
+          activePointer = null;
+          lastPoint = null;
+          if (scratchCanvas.hasPointerCapture(event.pointerId)) {
+            scratchCanvas.releasePointerCapture(event.pointerId);
+          }
+        };
+
+        const colorCycle = gsap.timeline({ repeat: -1 });
+        colorCycle
+          .to({}, { duration: 4 / 3 })
+          .call(() => {
+            ringColor = ringColors[1];
+            cardFrame.style.setProperty("--ring-color", ringColor);
+            drawFace();
+          })
+          .to({}, { duration: 4 / 3 })
+          .call(() => {
+            ringColor = ringColors[2];
+            cardFrame.style.setProperty("--ring-color", ringColor);
+            drawFace();
+          })
+          .to({}, { duration: 4 / 3 })
+          .call(() => {
+            ringColor = ringColors[0];
+            cardFrame.style.setProperty("--ring-color", ringColor);
+            drawFace();
+          });
+
+        cardFrame.style.setProperty("--ring-color", ringColor);
+        resizeCanvas();
+        const resizeObserver = new ResizeObserver(resizeCanvas);
+        resizeObserver.observe(scratchCanvas);
+        scratchCanvas.addEventListener("pointerdown", onPointerDown);
+        scratchCanvas.addEventListener("pointermove", onPointerMove);
+        scratchCanvas.addEventListener("pointerup", onPointerEnd);
+        scratchCanvas.addEventListener("pointercancel", onPointerEnd);
+        document.fonts.ready.then(drawFace);
+        cleanupScratch = () => {
+          resizeObserver.disconnect();
+          scratchCanvas.removeEventListener("pointerdown", onPointerDown);
+          scratchCanvas.removeEventListener("pointermove", onPointerMove);
+          scratchCanvas.removeEventListener("pointerup", onPointerEnd);
+          scratchCanvas.removeEventListener("pointercancel", onPointerEnd);
+        };
+      }
+    }, element);
+    return () => {
+      cleanupScratch();
+      context.revert();
+    };
+  }, []);
+
+  return (
+    <section className="about-layout" ref={about} aria-label="About">
+      <div className="about-content">
+        <div className="about-photo-card">
+          <div className="scratch-card-float">
+            <div className="scratch-card-frame">
+              <div className="scratch-ring" aria-hidden="true" />
+              <div className="scratch-card">
+                <img
+                  className="scratch-photo"
+                  src="/image.jpg"
+                  alt="S. Mohamed Harish"
+                  width={320}
+                  height={420}
+                />
+                <div className="scratch-front">
+                  <canvas className="scratch-canvas" aria-hidden="true" />
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div className="about-copy">
+          <h2 className="about-heading" aria-label="ABOUT">
+            {Array.from("ABOUT").map((character, index) => (
+              <span key={index} className="about-heading-letter" aria-hidden="true">
+                {character}<span className="about-cursor-marker" />
+              </span>
+            ))}
+          </h2>
+          <div className="about-paragraphs">
+            {ABOUT_PARAGRAPHS.map((paragraph, index) => (
+              <p key={paragraph} className={`about-paragraph about-paragraph-${index + 1}`} aria-label={paragraph}>
+                {paragraph.split(/(\s+)/).map((word, wordIndex) =>
+                  word.trim() ? (
+                    <span key={wordIndex} className="about-word">
+                      {Array.from(word).map((character, characterIndex) => (
+                        <span key={characterIndex} className="about-type-char" aria-hidden="true">
+                          {character}<span className="about-cursor-marker" />
+                        </span>
+                      ))}
+                    </span>
+                  ) : (
+                    word
+                  ),
+                )}
+              </p>
+            ))}
+          </div>
+        </div>
+      </div>
+      <p className="about-tagline" aria-label={ABOUT_TAGLINE}>
+        {ABOUT_TAGLINE.split(/(\s+)/).map((word, wordIndex) =>
+          word.trim() ? (
+            <span key={wordIndex} className="about-tagline-word">
+              {Array.from(word).map((character, index) => (
+                <span key={index} className="about-tagline-letter" aria-hidden="true">{character}</span>
+              ))}
+            </span>
+          ) : (
+            word
+          ),
+        )}
+      </p>
+    </section>
   );
 }
 
@@ -264,4 +865,53 @@ html,body{margin:0;background:#050507;overflow:hidden}
 @media (max-width:640px){.svg-d{visibility:hidden}.svg-m{visibility:visible;width:92vw}}
 .nm{font-family:'Anton',Impact,sans-serif;font-size:${FONT_SIZE}px;text-transform:uppercase;white-space:nowrap}
 .stroke-text .nm{fill:none;stroke:#ff2d3d;stroke-width:2;stroke-dasharray:3000;stroke-dashoffset:3000}
+
+.app-shell{position:absolute;inset:0;z-index:2;pointer-events:none;background:radial-gradient(ellipse at 76% -12%,rgba(212,175,55,.1),transparent 46%)}
+.app-header{position:absolute;top:2rem;right:clamp(1rem,5vw,5rem);z-index:5;opacity:0;visibility:hidden;transform:translateY(-8px);transition:opacity .45s ease,transform .45s ease,visibility .45s;pointer-events:none}
+.app-header.menu-ready{opacity:1;visibility:visible;transform:translateY(0);pointer-events:auto}
+.floating-menu{padding:.32rem;background:rgba(13,14,17,.76);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid rgba(192,192,192,.34);border-radius:999px;box-shadow:inset 0 0 20px rgba(212,175,55,.09),0 12px 40px rgba(0,0,0,.32)}
+.menu-items{position:relative;display:flex;align-items:center}
+.menu-item{position:relative;display:grid;place-items:center;width:3.25rem;height:3.15rem;padding:0;border:0;border-radius:50%;background:transparent;color:#c0c0c0;cursor:pointer;perspective:700px;isolation:isolate}
+.menu-item:focus-visible{outline:1px solid #d4af37;outline-offset:2px}
+.menu-icon{position:relative;z-index:1;display:grid;place-items:center;width:2.35rem;height:2.35rem;transform-style:preserve-3d;transform:translateZ(0) rotateX(var(--tilt-y,0deg)) rotateY(var(--tilt-x,0deg));transition:transform .22s ease,color .2s ease}
+.menu-icon::before{content:"";position:absolute;inset:0;z-index:-1;border:1px solid rgba(212,175,55,.72);border-radius:50%;background:radial-gradient(circle,rgba(212,175,55,.2),rgba(212,175,55,.02) 70%);box-shadow:0 0 18px rgba(212,175,55,.34);opacity:0;transform:scale(.62) translateZ(-5px);transition:opacity .22s ease,transform .22s ease}
+.menu-icon svg{width:1.35rem;height:1.35rem;filter:drop-shadow(0 0 0 transparent);transition:filter .22s ease}
+.menu-item:hover,.menu-item:focus-visible,.menu-item.is-active{color:#d4af37}
+.menu-item:hover .menu-icon,.menu-item:focus-visible .menu-icon{transform:translateZ(14px) rotateX(var(--tilt-y,0deg)) rotateY(var(--tilt-x,0deg)) scale(1.04)}
+.menu-item:hover .menu-icon::before,.menu-item:focus-visible .menu-icon::before{opacity:1;transform:scale(1) translateZ(-5px)}
+.menu-item.is-active .menu-icon::before{opacity:.42;transform:scale(.88) translateZ(-5px)}
+.menu-item:hover .menu-icon svg{filter:drop-shadow(0 0 6px rgba(212,175,55,.6))}
+.menu-label{position:absolute;top:-1.55rem;left:50%;z-index:2;color:#d4af37;font:500 .68rem/1 "Playfair Display",Georgia,serif;letter-spacing:.08em;white-space:nowrap;opacity:0;transform:translate(-50%,8px);transition:opacity .2s ease,transform .2s ease;pointer-events:none}
+.menu-item:hover .menu-label,.menu-item:focus-visible .menu-label{opacity:1;transform:translate(-50%,0)}
+.menu-underline{position:absolute;left:0;bottom:-.46rem;width:0;height:2px;border-radius:2px;background:#d4af37;box-shadow:0 0 10px rgba(212,175,55,.6);pointer-events:none}
+.portfolio-stage{position:absolute;inset:0;z-index:1;perspective:1200px;pointer-events:none}
+.portfolio-view{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;transform-style:preserve-3d;backface-visibility:hidden;pointer-events:auto}
+.home-view{position:absolute;inset:0;pointer-events:none}
+.coming-soon-card{display:grid;place-items:center;min-width:min(360px,calc(100vw - 48px));min-height:180px;padding:2rem;border:1px solid rgba(192,192,192,.32);border-radius:24px;background:linear-gradient(145deg,rgba(22,22,24,.82),rgba(8,8,10,.88));box-shadow:inset 0 0 28px rgba(212,175,55,.06),0 24px 70px rgba(0,0,0,.36);color:#fff;font:500 1.1rem/1.5 "Playfair Display",Georgia,serif;letter-spacing:.04em}
+.coming-soon-card p{margin:0}
+.view-about{overflow:hidden;background:#000000}
+.about-layout{position:relative;box-sizing:border-box;display:grid;grid-template-rows:minmax(0,1fr) auto;align-items:stretch;justify-items:center;width:100%;height:100%;overflow-y:auto;overscroll-behavior:contain;padding:calc(4.5rem - 10px) clamp(1.5rem,5vw,5rem) calc(2.5rem - 10px);border:3px solid #22c55e;border-radius:16px;background:#000000;text-transform:uppercase}
+.about-content{display:grid;grid-template-columns:326px minmax(0,1fr);align-items:start;gap:clamp(2rem,5vw,5rem);width:min(1120px,100%);margin:0 auto;align-self:start;transform:translateY(-10px)}
+.about-photo-card{width:326px;height:426px;max-width:100%;opacity:0}
+.scratch-card-float{width:100%;height:100%;transform-origin:center}
+.scratch-card-frame{position:relative;width:100%;height:100%;overflow:hidden;border-radius:19px;--ring-color:#ff3b4f}
+.scratch-ring{position:absolute;inset:0;z-index:0;border-radius:19px;background:conic-gradient(#ff3b4f 0 25%,#22c55e 25% 50%,#3b82f6 50% 75%,#ff3b4f 75% 100%);will-change:transform}
+.scratch-card{position:absolute;inset:3px;z-index:1;overflow:hidden;border-radius:16px;background:#0b0b0e}
+.scratch-photo{display:block;width:100%;height:100%;object-fit:cover;object-position:center top}
+.scratch-front{position:absolute;inset:0;z-index:1}
+.scratch-canvas{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
+.about-copy{min-width:0;color:#f5efdc;font-family:"Bebas Neue",Impact,sans-serif;font-weight:700;text-shadow:none;filter:none}
+.about-heading{margin:0 0 1.3rem;color:#f5efdc;-webkit-text-fill-color:#f5efdc;font:700 48px/1.15 "Bebas Neue",Impact,sans-serif;text-transform:uppercase;-webkit-text-stroke:3px #2563eb;paint-order:stroke fill;text-shadow:none;filter:none}
+.about-heading-letter,.about-type-char,.about-tagline-letter{opacity:0;visibility:hidden}
+.about-cursor-marker{position:relative;display:inline-block;width:0;height:0;vertical-align:baseline;opacity:0;visibility:hidden}
+.about-cursor-marker::after{position:absolute;bottom:-.05em;left:1px;width:2px;height:1em;background:#d4af37;content:"";animation:about-caret .8s steps(2,start) infinite}
+@keyframes about-caret{50%{opacity:0}}
+.about-tagline{align-self:end;width:100%;margin:1rem auto 20px;color:#f5efdc;-webkit-text-fill-color:#f5efdc;font:700 clamp(13px,4.8vw,44px)/1.2 "Bebas Neue",Impact,sans-serif;text-align:center;text-transform:uppercase;white-space:nowrap;-webkit-text-stroke:3px #2563eb;paint-order:stroke fill;text-shadow:none;filter:none;transform:translateY(-54px)}
+.about-tagline-word,.about-word{display:inline-block;white-space:nowrap}
+.about-tagline-letter{display:inline-block;white-space:pre}
+.about-paragraphs{display:grid;gap:1rem}
+.about-paragraph{margin:0;color:#f5efdc;font:700 22px/1.6 "Bebas Neue",Impact,sans-serif;text-transform:uppercase;text-shadow:none;filter:none}
+.about-type-char{display:inline}
+@media(max-width:760px){.app-header{top:1.2rem;right:1rem}.menu-item{width:2.8rem;height:2.8rem}.menu-icon{width:2.1rem;height:2.1rem}.about-layout{padding:calc(6rem - 10px) 1.25rem calc(2rem - 10px)}.about-content{grid-template-columns:minmax(0,326px);justify-content:center;gap:2.5rem;width:min(560px,100%)}.about-photo-card{justify-self:center}.about-copy{width:100%}}
+@media(max-width:380px){.menu-item{width:2.55rem;height:2.7rem}.menu-icon{width:1.95rem;height:1.95rem}.menu-icon svg{width:1.2rem;height:1.2rem}.about-layout{padding-right:1rem;padding-left:1rem}.about-content{grid-template-columns:minmax(0,1fr)}}
 `;
