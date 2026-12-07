@@ -890,7 +890,7 @@ html,body{margin:0;background:#050507;overflow:hidden}
 .coming-soon-card{display:grid;place-items:center;min-width:min(360px,calc(100vw - 48px));min-height:180px;padding:2rem;border:1px solid rgba(192,192,192,.32);border-radius:24px;background:linear-gradient(145deg,rgba(22,22,24,.82),rgba(8,8,10,.88));box-shadow:inset 0 0 28px rgba(212,175,55,.06),0 24px 70px rgba(0,0,0,.36);color:#fff;font:500 1.1rem/1.5 "Playfair Display",Georgia,serif;letter-spacing:.04em}
 .coming-soon-card p{margin:0}
 .view-about{overflow:hidden;background:#000000}
-.about-layout{position:relative;box-sizing:border-box;display:grid;grid-template-rows:minmax(0,1fr) auto;align-items:stretch;justify-items:center;width:100%;height:100%;overflow-y:auto;overscroll-behavior:contain;padding:calc(4.5rem - 10px) clamp(1.5rem,5vw,5rem) calc(2.5rem - 10px);border:3px solid #22c55e;border-radius:16px;background:#000000;text-transform:uppercase}
+.about-layout{position:relative;box-sizing:border-box;display:grid;grid-template-rows:auto minmax(auto,1fr);align-items:stretch;justify-items:center;width:100%;height:100%;overflow-y:auto;overscroll-behavior:contain;padding:calc(4.5rem - 10px) clamp(1.5rem,5vw,5rem) calc(2.5rem - 10px);border:3px solid #22c55e;border-radius:16px;background:#000000;text-transform:uppercase}
 .about-content{display:grid;grid-template-columns:326px minmax(0,1fr);align-items:start;gap:clamp(2rem,5vw,5rem);width:min(1120px,100%);margin:0 auto;align-self:start;transform:translateY(-10px)}
 .about-photo-card{width:326px;height:426px;max-width:100%;opacity:0}
 .scratch-card-float{width:100%;height:100%;transform-origin:center}
@@ -906,12 +906,12 @@ html,body{margin:0;background:#050507;overflow:hidden}
 .about-cursor-marker{position:relative;display:inline-block;width:0;height:0;vertical-align:baseline;opacity:0;visibility:hidden}
 .about-cursor-marker::after{position:absolute;bottom:-.05em;left:1px;width:2px;height:1em;background:#d4af37;content:"";animation:about-caret .8s steps(2,start) infinite}
 @keyframes about-caret{50%{opacity:0}}
-.about-tagline{align-self:end;width:100%;margin:1rem auto 20px;color:#f5efdc;-webkit-text-fill-color:#f5efdc;font:700 clamp(13px,4.8vw,44px)/1.2 "Bebas Neue",Impact,sans-serif;text-align:center;text-transform:uppercase;white-space:nowrap;-webkit-text-stroke:3px #2563eb;paint-order:stroke fill;text-shadow:none;filter:none;transform:translateY(-54px)}
+.about-tagline{align-self:center;width:100%;margin:0 auto;color:#f5efdc;-webkit-text-fill-color:#f5efdc;font:700 clamp(13px,5vw,48px)/1.2 "Bebas Neue",Impact,sans-serif;text-align:center;text-transform:uppercase;white-space:nowrap;-webkit-text-stroke:3px #2563eb;paint-order:stroke fill;text-shadow:none;filter:none}
 .about-tagline-word,.about-word{display:inline-block;white-space:nowrap}
 .about-tagline-letter{display:inline-block;white-space:pre}
 .about-paragraphs{display:grid;gap:1rem}
 .about-paragraph{margin:0;color:#f5efdc;font:700 22px/1.6 "Bebas Neue",Impact,sans-serif;text-transform:uppercase;text-shadow:none;filter:none}
 .about-type-char{display:inline}
 @media(max-width:760px){.app-header{top:1.2rem;right:1rem}.menu-item{width:2.8rem;height:2.8rem}.menu-icon{width:2.1rem;height:2.1rem}.about-layout{padding:calc(6rem - 10px) 1.25rem calc(2rem - 10px)}.about-content{grid-template-columns:minmax(0,326px);justify-content:center;gap:2.5rem;width:min(560px,100%)}.about-photo-card{justify-self:center}.about-copy{width:100%}}
-@media(max-width:380px){.menu-item{width:2.55rem;height:2.7rem}.menu-icon{width:1.95rem;height:1.95rem}.menu-icon svg{width:1.2rem;height:1.2rem}.about-layout{padding-right:1rem;padding-left:1rem}.about-content{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:380px){.menu-item{width:2.55rem;height:2.7rem}.menu-icon{width:1.95rem;height:1.95rem}.menu-icon svg{width:1.2rem;height:1.2rem}.about-layout{padding-right:1rem;padding-left:1rem}.about-content{grid-template-columns:minmax(0,1fr)}.about-tagline{font-size:clamp(13px,4.8vw,44px)}}
 `;
