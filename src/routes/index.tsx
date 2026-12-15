@@ -629,11 +629,13 @@ function AboutView() {
     const papers = Array.from(
       section?.querySelectorAll<HTMLImageElement>(".cert-paper") ?? [],
     );
-    if (!scrollContainer || !section || !papers.length) return;
+    if (!aboutElement || !scrollContainer || !section || !papers.length) return;
 
+    const power2In = gsap.parseEase("power2.in");
     const power2Out = gsap.parseEase("power2.out");
     const power2InOut = gsap.parseEase("power2.inOut");
     const sineInOut = gsap.parseEase("sine.inOut");
+    const scatterRotations = [-18, 12, -8, 15, -14, 19, -11, 9, -16, 17];
     const windDirections: Array<readonly [number, number]> = [
       [-1, 0],
       [1, -1],
@@ -649,18 +651,175 @@ function AboutView() {
     const frameChrome = section.querySelector<HTMLElement>(".cert-frame-chrome");
     const frameOuter = section.querySelector<HTMLElement>(".cert-frame-outer");
     const gridStage = section.querySelector<HTMLElement>(".cert-sticky-stage");
+    const webDesignSection = section.nextElementSibling as HTMLElement | null;
+    const studioSubtitle = webDesignSection?.querySelector<HTMLElement>(".web-design-subtitle");
+    const studioFolder = webDesignSection?.querySelector<HTMLElement>(".web-design-item");
+    const studioLetters = Array.from(
+      webDesignSection?.querySelectorAll<HTMLElement>(".web-design-letter") ?? [],
+    );
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const gridCells = Array.from(section.querySelectorAll<HTMLElement>(".cert-grid-cell"));
     let maxProgress = 0;
+    let studioRevealStarted = prefersReducedMotion;
+    let studioFolderSettled = prefersReducedMotion;
+    let studioFolderHiddenByScroll = false;
+    let studioTl: gsap.core.Timeline | null = null;
+    let scrollRafId = 0;
+    let resizeRafId = 0;
+    let isDisposed = false;
+    const objectUrls: string[] = [];
+    const lastShadowStates = new Array<string>(papers.length).fill("");
+    const lastWillChanges = new Array<string>(papers.length).fill("");
+    let lastFrameWillChange = "";
+
+    if (studioSubtitle) {
+      if (prefersReducedMotion) {
+        gsap.set(studioSubtitle, {
+          opacity: 1,
+          y: 0,
+          fontSize: "28px",
+          lineHeight: 1.5,
+          color: "#93C5FD",
+        });
+      } else {
+        gsap.set(studioSubtitle, {
+          opacity: 0,
+          y: 0,
+          fontSize: "clamp(38px, min(7.2vw, 11vh), 120px)",
+          lineHeight: 1.05,
+          color: "#93C5FD",
+        });
+      }
+    }
+    if (studioLetters.length) {
+      gsap.set(studioLetters, {
+        opacity: prefersReducedMotion ? 1 : 0,
+        y: prefersReducedMotion ? 0 : 40,
+        force3D: true,
+      });
+    }
+    if (studioFolder) {
+      gsap.set(studioFolder, {
+        opacity: prefersReducedMotion ? 1 : 0,
+        pointerEvents: prefersReducedMotion ? "auto" : "none",
+      });
+    }
+
+    type CellMetrics = {
+      targetW: number;
+      targetH: number;
+      gridX: number;
+      gridY: number;
+      targetScale: number;
+    };
+    let layout = {
+      viewportHeight: 0,
+      certStart: 0,
+      travelDistance: 760,
+      totalScrollDistance: 1,
+      panelWidth: 640,
+      panelHeight: 452,
+      stageWidth: 1,
+      stageHeight: 1,
+      cells: [] as CellMetrics[],
+    };
+
+    const measureLayout = () => {
+      const viewportHeight = scrollContainer.clientHeight || window.innerHeight;
+      const panelWidth = Math.max(1, (frameOuter?.clientWidth ?? 688) - 48);
+      const panelHeight = Math.max(1, (frameOuter?.clientHeight ?? 500) - 48);
+      const stageWidth = gridStage?.clientWidth || window.innerWidth;
+      const stageHeight = gridStage?.clientHeight || window.innerHeight;
+      const cells: CellMetrics[] = papers.map((_, index) => {
+        const cell = gridCells[index];
+        const cellW = cell ? cell.offsetWidth : panelWidth;
+        const cellH = cell ? cell.offsetHeight : panelHeight;
+        const targetW = Math.round(cellW * 0.8);
+        const targetH = Math.round(cellH * 0.8);
+        const gridX = Math.round(cell ? cell.offsetLeft + cellW / 2 - stageWidth / 2 : 0);
+        const gridY = Math.round(cell ? cell.offsetTop + cellH / 2 - stageHeight / 2 : 0);
+        const targetScale = Math.min(targetW / panelWidth, targetH / panelHeight);
+        return { targetW, targetH, gridX, gridY, targetScale };
+      });
+      layout = {
+        viewportHeight,
+        certStart: section.offsetTop + viewportHeight,
+        travelDistance: Math.max(window.innerWidth * 0.9, viewportHeight * 0.9, 760),
+        totalScrollDistance: Math.max(1, section.offsetHeight - viewportHeight * 2),
+        panelWidth,
+        panelHeight,
+        stageWidth,
+        stageHeight,
+        cells,
+      };
+      papers.forEach((paper) => {
+        paper.style.width = `${panelWidth}px`;
+        paper.style.height = `${panelHeight}px`;
+      });
+    };
+
+    const preparePaperTexture = async (paper: HTMLImageElement, index: number) => {
+      if (isDisposed || paper.dataset["missing"] === "true") return;
+      try {
+        await paper.decode();
+      } catch {
+        // Ignore decode rejection for incomplete/broken images
+      }
+      if (isDisposed || paper.dataset["downscaled"] === "true") return;
+      const naturalW = paper.naturalWidth;
+      const naturalH = paper.naturalHeight;
+      if (!naturalW || !naturalH) return;
+      const cell = layout.cells[index];
+      const maxDisplayW = Math.max(layout.panelWidth, cell?.targetW ?? layout.panelWidth);
+      const maxDisplayH = Math.max(layout.panelHeight, cell?.targetH ?? layout.panelHeight);
+      const targetMaxDim = Math.max(256, Math.round(Math.max(maxDisplayW, maxDisplayH) * 2));
+      const longestSide = Math.max(naturalW, naturalH);
+      if (longestSide <= targetMaxDim) {
+        paper.dataset["downscaled"] = "true";
+        return;
+      }
+      const scale = targetMaxDim / longestSide;
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(naturalW * scale));
+      canvas.height = Math.max(1, Math.round(naturalH * scale));
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(paper, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, "image/jpeg", 0.92),
+      );
+      if (!blob || isDisposed) return;
+      const objectUrl = URL.createObjectURL(blob);
+      objectUrls.push(objectUrl);
+      paper.dataset["downscaled"] = "true";
+      paper.src = objectUrl;
+      try {
+        await paper.decode();
+      } catch {
+        // Ignore decode rejection
+      }
+    };
+
+    const paperLoadHandlers = papers.map((paper, index) => {
+      const onLoad = () => {
+        void preparePaperTexture(paper, index);
+      };
+      paper.addEventListener("load", onLoad);
+      return { paper, onLoad };
+    });
 
     const applyProgress = () => {
-      const viewportHeight = scrollContainer.clientHeight || window.innerHeight;
-      const certStart = section.offsetTop + viewportHeight;
-      const travelDistance = Math.max(window.innerWidth * 0.9, viewportHeight * 0.9, 760);
-      const totalScrollDistance = Math.max(1, section.offsetHeight - viewportHeight * 2);
+      const scrollTop = scrollContainer.scrollTop;
+      const { certStart, travelDistance, totalScrollDistance, stageWidth, stageHeight, cells } =
+        layout;
       const flyScrollDistance = totalScrollDistance * (10 / 15);
       const currentProgress = Math.min(
         1,
-        Math.max(0, (scrollContainer.scrollTop - certStart) / flyScrollDistance),
+        Math.max(0, (scrollTop - certStart) / flyScrollDistance),
       );
       maxProgress = Math.max(maxProgress, currentProgress);
 
@@ -668,7 +827,7 @@ function AboutView() {
       const spreadRange = totalScrollDistance * (2.2 / 15);
       const rawSpread = Math.min(
         1,
-        Math.max(0, (scrollContainer.scrollTop - certStart - spreadStart) / Math.max(1, spreadRange)),
+        Math.max(0, (scrollTop - certStart - spreadStart) / Math.max(1, spreadRange)),
       );
       const spread = maxProgress >= 1 ? power2Out(rawSpread) : 0;
 
@@ -676,20 +835,92 @@ function AboutView() {
       const eraseRange = spreadRange * 0.85;
       const rawErase = Math.min(
         1,
-        Math.max(0, (scrollContainer.scrollTop - certStart - eraseStart) / Math.max(1, eraseRange)),
+        Math.max(0, (scrollTop - certStart - eraseStart) / Math.max(1, eraseRange)),
       );
       const erase = maxProgress >= 1 ? power2InOut(rawErase) : 0;
       if (frameChrome) {
+        const nextFrameWillChange = erase > 0 && erase < 1 ? "transform, opacity" : "auto";
+        if (lastFrameWillChange !== nextFrameWillChange) {
+          lastFrameWillChange = nextFrameWillChange;
+          frameChrome.style.willChange = nextFrameWillChange;
+        }
         gsap.set(frameChrome, {
           opacity: 1 - erase,
           scale: 1 - 0.08 * erase,
+          force3D: true,
         });
       }
 
-      const panelWidth = Math.max(1, (frameOuter?.clientWidth ?? 688) - 48);
-      const panelHeight = Math.max(1, (frameOuter?.clientHeight ?? 500) - 48);
-      const stageWidth = gridStage?.clientWidth || window.innerWidth;
-      const stageHeight = gridStage?.clientHeight || window.innerHeight;
+      const scatterStart = spreadStart + spreadRange + totalScrollDistance * (0.4 / 15);
+      const scatterRange = totalScrollDistance * (2.2 / 15);
+      const rawScatter = Math.min(
+        1,
+        Math.max(0, (scrollTop - certStart - scatterStart) / Math.max(1, scatterRange)),
+      );
+      const scatter = maxProgress >= 1 && rawSpread >= 1 ? power2In(rawScatter) : 0;
+      if (gridStage) {
+        gridStage.style.setProperty("--wall-opacity", `${(1 - scatter).toFixed(3)}`);
+        gridStage.style.pointerEvents = scatter > 0 ? "none" : "auto";
+      }
+      if (webDesignSection) {
+        const showNextPage = scatter > 0;
+        webDesignSection.style.top = `${scrollTop}px`;
+        webDesignSection.style.opacity = showNextPage ? "1" : "0";
+        webDesignSection.style.visibility = showNextPage ? "visible" : "hidden";
+        webDesignSection.style.pointerEvents = scatter >= 0.75 ? "auto" : "none";
+      }
+
+      if (studioSubtitle && scatter >= 1 && !studioRevealStarted) {
+        studioRevealStarted = true;
+        gsap.set(studioSubtitle, { opacity: 1 });
+        studioTl = gsap.timeline();
+        if (studioLetters.length) {
+          studioTl.to(studioLetters, {
+            opacity: 1,
+            y: 0,
+            duration: 0.8,
+            stagger: 0.5,
+            ease: "power2.out",
+            force3D: true,
+          });
+        }
+        studioTl.to(studioSubtitle, {
+          y: 0,
+          fontSize: "28px",
+          lineHeight: 1.5,
+          duration: 1.5,
+          ease: "power2.inOut",
+        });
+        if (studioFolder) {
+          studioTl.to(studioFolder, {
+            opacity: 1,
+            duration: 0.6,
+            ease: "power2.out",
+            onStart: () => {
+              studioFolderSettled = true;
+              studioFolder.style.pointerEvents = "auto";
+            },
+          });
+        }
+      } else if (studioFolder && studioFolderSettled) {
+        if (scatter < 1 && !studioFolderHiddenByScroll) {
+          studioFolderHiddenByScroll = true;
+          gsap.killTweensOf(studioFolder);
+          gsap.set(studioFolder, { opacity: 0, pointerEvents: "none" });
+        } else if (scatter >= 1 && studioFolderHiddenByScroll) {
+          studioFolderHiddenByScroll = false;
+          gsap.to(studioFolder, {
+            opacity: 1,
+            duration: 0.6,
+            ease: "power2.out",
+            overwrite: true,
+            onStart: () => {
+              studioFolder.style.pointerEvents = "auto";
+            },
+          });
+        }
+      }
+      aboutElement.style.visibility = scatter > 0 ? "hidden" : "visible";
 
       const stepSize = 1 / papers.length;
       papers.forEach((paper, index) => {
@@ -708,19 +939,24 @@ function AboutView() {
         const localProgress = Math.min(1, Math.max(0, (maxProgress - stepStart) / stepSize));
 
         if (localProgress <= 0) {
+          if (lastWillChanges[index] !== "auto") {
+            lastWillChanges[index] = "auto";
+            paper.style.willChange = "auto";
+          }
+          if (lastShadowStates[index] !== "none") {
+            lastShadowStates[index] = "none";
+            paper.style.boxShadow = "0 0 0 rgba(0, 0, 0, 0)";
+          }
           gsap.set(paper, {
             xPercent: -50,
             yPercent: -50,
             x: originX,
             y: originY,
-            width: panelWidth,
-            height: panelHeight,
+            scale: 1,
             rotation: dirSign * 9,
             autoAlpha: 0,
-            force3D: false,
+            force3D: true,
             zIndex: index + 2,
-            borderWidth: 6,
-            boxShadow: "0 0 0 rgba(0, 0, 0, 0)",
           });
           return;
         }
@@ -736,49 +972,130 @@ function AboutView() {
         const paperRotation = flyProgress >= 1 ? 0 : Math.max(-10, Math.min(10, rawTumble));
         const attached = flyProgress >= 1;
 
-        const cell = gridCells[index];
-        const cellW = cell ? cell.offsetWidth : panelWidth;
-        const cellH = cell ? cell.offsetHeight : panelHeight;
-        const targetW = Math.round(cellW * 0.8);
-        const targetH = Math.round(cellH * 0.8);
-        const gridX = Math.round(cell ? cell.offsetLeft + cellW / 2 - stageWidth / 2 : 0);
-        const gridY = Math.round(cell ? cell.offsetTop + cellH / 2 - stageHeight / 2 : 0);
+        const cell = cells[index];
+        const targetW = cell?.targetW ?? layout.panelWidth;
+        const targetH = cell?.targetH ?? layout.panelHeight;
+        const gridX = cell?.gridX ?? 0;
+        const gridY = cell?.gridY ?? 0;
+        const targetScale = cell?.targetScale ?? 1;
 
         const baseX = attached ? 0 : originX * (1 - eased) + perpX * sway;
         const baseY = attached ? 0 : originY * (1 - eased) + perpY * sway + lift;
         const nextX = baseX + (gridX - baseX) * spread;
         const nextY = baseY + (gridY - baseY) * spread;
-        const nextW = panelWidth + (targetW - panelWidth) * spread;
-        const nextH = panelHeight + (targetH - panelHeight) * spread;
+        const nextScale = 1 + (targetScale - 1) * spread;
+
+        const outLen = Math.hypot(gridX, gridY) || 1;
+        const scatterDist =
+          (Math.hypot(stageWidth * 0.5, stageHeight * 0.5) + Math.max(targetW, targetH)) * 1.15;
+        const scatterX = gridX + (gridX / outLen) * scatterDist * scatter;
+        const scatterY = gridY + (gridY / outLen) * scatterDist * scatter;
+        const scatterRot = (scatterRotations[index % scatterRotations.length] ?? 14) * scatter;
+        const scatterOpacity = Math.max(0, 1 - scatter);
+
+        const isAnimating =
+          !attached || (spread > 0 && spread < 1) || (scatter > 0 && scatter < 1);
+        const nextWillChange = isAnimating ? "transform, opacity" : "auto";
+        if (lastWillChanges[index] !== nextWillChange) {
+          lastWillChanges[index] = nextWillChange;
+          paper.style.willChange = nextWillChange;
+        }
+
+        const nextShadowState = spread >= 1 ? "none" : attached ? "attached" : "flying";
+        if (lastShadowStates[index] !== nextShadowState) {
+          lastShadowStates[index] = nextShadowState;
+          paper.style.boxShadow =
+            nextShadowState === "none"
+              ? "0 0 0 rgba(0, 0, 0, 0)"
+              : nextShadowState === "attached"
+                ? "0 14px 32px rgba(0, 0, 0, 0.42), 0 4px 10px rgba(0, 0, 0, 0.28)"
+                : "0 18px 34px rgba(0, 0, 0, 0.26), 0 6px 14px rgba(0, 0, 0, 0.16)";
+        }
 
         gsap.set(paper, {
           xPercent: -50,
           yPercent: -50,
-          x: spread >= 1 ? gridX : attached && spread === 0 ? 0 : nextX,
-          y: spread >= 1 ? gridY : attached && spread === 0 ? 0 : nextY,
-          width: spread >= 1 ? targetW : attached && spread === 0 ? panelWidth : nextW,
-          height: spread >= 1 ? targetH : attached && spread === 0 ? panelHeight : nextH,
-          borderWidth: 6 * (1 - spread),
-          rotation: spread > 0 ? paperRotation * (1 - spread) : paperRotation,
-          autoAlpha: 1,
-          force3D: false,
+          x: scatter > 0 ? scatterX : spread >= 1 ? gridX : attached && spread === 0 ? 0 : nextX,
+          y: scatter > 0 ? scatterY : spread >= 1 ? gridY : attached && spread === 0 ? 0 : nextY,
+          scale: spread >= 1 ? targetScale : attached && spread === 0 ? 1 : nextScale,
+          rotation:
+            scatter > 0
+              ? scatterRot
+              : spread > 0
+                ? paperRotation * (1 - spread)
+                : paperRotation,
+          autoAlpha: scatter > 0 ? scatterOpacity : 1,
+          force3D: true,
           zIndex: index + 2,
-          boxShadow:
-            spread >= 1
-              ? "0 0 0 rgba(0, 0, 0, 0)"
-              : attached
-                ? "0 14px 32px rgba(0, 0, 0, 0.42), 0 4px 10px rgba(0, 0, 0, 0.28)"
-                : "0 18px 34px rgba(0, 0, 0, 0.26), 0 6px 14px rgba(0, 0, 0, 0.16)",
         });
       });
     };
 
+    const scheduleProgress = () => {
+      if (scrollRafId !== 0) return;
+      scrollRafId = window.requestAnimationFrame(() => {
+        scrollRafId = 0;
+        applyProgress();
+      });
+    };
+
+    const handleResize = () => {
+      if (resizeRafId !== 0) return;
+      resizeRafId = window.requestAnimationFrame(() => {
+        resizeRafId = 0;
+        measureLayout();
+        applyProgress();
+      });
+    };
+
+    measureLayout();
+    papers.forEach((paper, index) => {
+      if (paper.complete) {
+        void preparePaperTexture(paper, index);
+      }
+    });
     applyProgress();
-    scrollContainer.addEventListener("scroll", applyProgress, { passive: true });
-    window.addEventListener("resize", applyProgress);
+    scrollContainer.addEventListener("scroll", scheduleProgress, { passive: true });
+    window.addEventListener("resize", handleResize);
     return () => {
-      scrollContainer.removeEventListener("scroll", applyProgress);
-      window.removeEventListener("resize", applyProgress);
+      isDisposed = true;
+      if (scrollRafId !== 0) window.cancelAnimationFrame(scrollRafId);
+      if (resizeRafId !== 0) window.cancelAnimationFrame(resizeRafId);
+      paperLoadHandlers.forEach(({ paper, onLoad }) => {
+        paper.removeEventListener("load", onLoad);
+      });
+      objectUrls.forEach((url) => URL.revokeObjectURL(url));
+      aboutElement.style.removeProperty("visibility");
+      if (webDesignSection) {
+        webDesignSection.style.removeProperty("top");
+        webDesignSection.style.removeProperty("opacity");
+        webDesignSection.style.removeProperty("visibility");
+        webDesignSection.style.removeProperty("pointer-events");
+      }
+      if (studioSubtitle) {
+        studioTl?.kill();
+        studioTl = null;
+        gsap.killTweensOf(studioSubtitle);
+        studioSubtitle.style.removeProperty("opacity");
+        studioSubtitle.style.removeProperty("transform");
+        studioSubtitle.style.removeProperty("font-size");
+        studioSubtitle.style.removeProperty("line-height");
+        studioSubtitle.style.removeProperty("color");
+      }
+      if (studioLetters.length) {
+        gsap.killTweensOf(studioLetters);
+        studioLetters.forEach((node) => {
+          node.style.removeProperty("opacity");
+          node.style.removeProperty("transform");
+        });
+      }
+      if (studioFolder) {
+        gsap.killTweensOf(studioFolder);
+        studioFolder.style.removeProperty("opacity");
+        studioFolder.style.removeProperty("pointer-events");
+      }
+      scrollContainer.removeEventListener("scroll", scheduleProgress);
+      window.removeEventListener("resize", handleResize);
     };
   }, []);
 
@@ -790,12 +1107,32 @@ function AboutView() {
     if (!aboutElement || !scrollContainer || !nextSection || !nextStage) return;
 
     const power2InOut = gsap.parseEase("power2.inOut");
-    const updateCircleReveal = () => {
+    let circleRafId = 0;
+    let circleResizeRafId = 0;
+    let circleLayout = {
+      viewportWidth: 1,
+      viewportHeight: 1,
+      aboutTop: 0,
+      triggerStart: 0,
+      endRadius: 1,
+    };
+
+    const measureCircleLayout = () => {
       const viewportWidth = scrollContainer.clientWidth || window.innerWidth;
       const viewportHeight = scrollContainer.clientHeight || window.innerHeight;
-      aboutElement.style.top = `${Math.min(0, viewportHeight - aboutElement.offsetHeight)}px`;
+      const aboutTop = Math.min(0, viewportHeight - aboutElement.offsetHeight);
+      aboutElement.style.top = `${aboutTop}px`;
+      circleLayout = {
+        viewportWidth,
+        viewportHeight,
+        aboutTop,
+        triggerStart: nextSection.offsetTop,
+        endRadius: Math.hypot(viewportWidth * 0.5, viewportHeight * 0.5) * 1.05,
+      };
+    };
 
-      const triggerStart = nextSection.offsetTop;
+    const updateCircleReveal = () => {
+      const { viewportWidth, viewportHeight, triggerStart, endRadius } = circleLayout;
       const transitionDistance = Math.max(1, viewportHeight);
       const rawProgress = Math.min(
         1,
@@ -818,7 +1155,6 @@ function AboutView() {
 
       const eased = power2InOut(rawProgress);
       const startRadius = viewportWidth * 0.075;
-      const endRadius = Math.hypot(viewportWidth * 0.5, viewportHeight * 0.5) * 1.05;
       const radius = startRadius + (endRadius - startRadius) * eased;
 
       nextStage.style.opacity = "1";
@@ -826,16 +1162,36 @@ function AboutView() {
       nextStage.style.clipPath = `circle(${radius.toFixed(1)}px at 50% 50%)`;
     };
 
+    const scheduleCircleReveal = () => {
+      if (circleRafId !== 0) return;
+      circleRafId = window.requestAnimationFrame(() => {
+        circleRafId = 0;
+        updateCircleReveal();
+      });
+    };
+
+    const handleCircleResize = () => {
+      if (circleResizeRafId !== 0) return;
+      circleResizeRafId = window.requestAnimationFrame(() => {
+        circleResizeRafId = 0;
+        measureCircleLayout();
+        updateCircleReveal();
+      });
+    };
+
+    measureCircleLayout();
     updateCircleReveal();
-    scrollContainer.addEventListener("scroll", updateCircleReveal, { passive: true });
-    window.addEventListener("resize", updateCircleReveal);
+    scrollContainer.addEventListener("scroll", scheduleCircleReveal, { passive: true });
+    window.addEventListener("resize", handleCircleResize);
     return () => {
+      if (circleRafId !== 0) window.cancelAnimationFrame(circleRafId);
+      if (circleResizeRafId !== 0) window.cancelAnimationFrame(circleResizeRafId);
       aboutElement.style.removeProperty("top");
       nextStage.style.removeProperty("opacity");
       nextStage.style.removeProperty("visibility");
       nextStage.style.removeProperty("clip-path");
-      scrollContainer.removeEventListener("scroll", updateCircleReveal);
-      window.removeEventListener("resize", updateCircleReveal);
+      scrollContainer.removeEventListener("scroll", scheduleCircleReveal);
+      window.removeEventListener("resize", handleCircleResize);
     };
   }, []);
 
@@ -1042,11 +1398,38 @@ function AboutView() {
             src={`/assets/certificates/${id}.jpg`}
             alt={`Certificate ${id}`}
             loading="eager"
-            decoding="sync"
+            decoding="async"
             onError={(event) => handleCertificateError(id, event.currentTarget)}
           />
         ))}
       </div>
+      </div>
+    </section>
+    <section className="web-design-section" aria-label="Web Design">
+      <div className="web-design-inner">
+        <p className="web-design-subtitle">
+          {"Designing spaces that feel like a moment worth remembering"
+            .split(" ")
+            .map((word, wordIndex, words) => (
+              <span key={wordIndex} className="web-design-word">
+                {word.split("").map((char, charIndex) => (
+                  <span key={`${wordIndex}-${charIndex}`} className="web-design-letter">
+                    {char}
+                  </span>
+                ))}
+                {wordIndex < words.length - 1 ? " " : null}
+              </span>
+            ))}
+        </p>
+        <a
+          className="web-design-item"
+          href="https://web-design-dun-nu.vercel.app/"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <span className="web-design-title">MH Decorators</span>
+          <span className="web-design-type">Stage &amp; Flower Decorators (Web Design)</span>
+        </a>
       </div>
     </section>
     </>
@@ -1281,7 +1664,8 @@ html,body{margin:0;background:#050507;overflow:hidden}
 .cert-section{align-items:start;min-height:950vh;margin-top:-100vh;position:relative;z-index:2;background:transparent;overflow:clip;pointer-events:none}
 .about-layout{position:sticky;top:0;z-index:1}
 .cert-frame-outer{position:relative;width:min(640px,calc(100vw - 80px));aspect-ratio:640/452;background:transparent;border-color:transparent}
-.cert-sticky-stage{position:sticky;top:0;display:grid;place-items:center;width:100vw;height:100vh;background-color:#C9B79C;background-image:radial-gradient(ellipse 20% 38% at 22% 0%,rgba(245,214,138,.88) 0%,rgba(245,214,138,.3) 42%,rgba(245,214,138,0) 76%),radial-gradient(ellipse 22% 40% at 50% 0%,rgba(245,214,138,.92) 0%,rgba(245,214,138,.34) 45%,rgba(245,214,138,0) 78%),radial-gradient(ellipse 20% 38% at 78% 0%,rgba(245,214,138,.88) 0%,rgba(245,214,138,.3) 42%,rgba(245,214,138,0) 76%),radial-gradient(ellipse 18% 26% at 25% 100%,rgba(245,214,138,.42) 0%,rgba(245,214,138,0) 75%),radial-gradient(ellipse 18% 26% at 50% 100%,rgba(245,214,138,.45) 0%,rgba(245,214,138,0) 75%),radial-gradient(ellipse 18% 26% at 75% 100%,rgba(245,214,138,.42) 0%,rgba(245,214,138,0) 75%),url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='80' viewBox='0 0 120 80'%3E%3Crect width='120' height='80' fill='%23A89074'/%3E%3Cdefs%3E%3ClinearGradient id='b' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23E0CDB0'/%3E%3Cstop offset='25%25' stop-color='%23C9B79C'/%3E%3Cstop offset='85%25' stop-color='%23C1AE92'/%3E%3Cstop offset='100%25' stop-color='%23B49E82'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cg stroke='%23E0CDB0' stroke-opacity='.55' stroke-width='1'%3E%3Crect x='2' y='2' width='116' height='36' rx='2' fill='url(%23b)'/%3E%3Crect x='-58' y='42' width='116' height='36' rx='2' fill='url(%23b)'/%3E%3Crect x='62' y='42' width='116' height='36' rx='2' fill='url(%23b)'/%3E%3C/g%3E%3C/svg%3E");background-repeat:no-repeat,no-repeat,no-repeat,no-repeat,no-repeat,no-repeat,repeat;background-size:100% 100%,100% 100%,100% 100%,100% 100%,100% 100%,100% 100%,120px 80px;opacity:0;visibility:hidden;pointer-events:auto;clip-path:circle(0px at 50% 50%)}
+.cert-sticky-stage{position:sticky;top:0;display:grid;place-items:center;width:100vw;height:100vh;background:transparent;opacity:0;visibility:hidden;pointer-events:auto;clip-path:circle(0px at 50% 50%)}
+.cert-sticky-stage::before{content:"";position:absolute;inset:0;z-index:0;background-color:#C9B79C;background-image:radial-gradient(ellipse 20% 38% at 22% 0%,rgba(245,214,138,.88) 0%,rgba(245,214,138,.3) 42%,rgba(245,214,138,0) 76%),radial-gradient(ellipse 22% 40% at 50% 0%,rgba(245,214,138,.92) 0%,rgba(245,214,138,.34) 45%,rgba(245,214,138,0) 78%),radial-gradient(ellipse 20% 38% at 78% 0%,rgba(245,214,138,.88) 0%,rgba(245,214,138,.3) 42%,rgba(245,214,138,0) 76%),radial-gradient(ellipse 18% 26% at 25% 100%,rgba(245,214,138,.42) 0%,rgba(245,214,138,0) 75%),radial-gradient(ellipse 18% 26% at 50% 100%,rgba(245,214,138,.45) 0%,rgba(245,214,138,0) 75%),radial-gradient(ellipse 18% 26% at 75% 100%,rgba(245,214,138,.42) 0%,rgba(245,214,138,0) 75%),url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='80' viewBox='0 0 120 80'%3E%3Crect width='120' height='80' fill='%23A89074'/%3E%3Cdefs%3E%3ClinearGradient id='b' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23E0CDB0'/%3E%3Cstop offset='25%25' stop-color='%23C9B79C'/%3E%3Cstop offset='85%25' stop-color='%23C1AE92'/%3E%3Cstop offset='100%25' stop-color='%23B49E82'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cg stroke='%23E0CDB0' stroke-opacity='.55' stroke-width='1'%3E%3Crect x='2' y='2' width='116' height='36' rx='2' fill='url(%23b)'/%3E%3Crect x='-58' y='42' width='116' height='36' rx='2' fill='url(%23b)'/%3E%3Crect x='62' y='42' width='116' height='36' rx='2' fill='url(%23b)'/%3E%3C/g%3E%3C/svg%3E");background-repeat:no-repeat,no-repeat,no-repeat,no-repeat,no-repeat,no-repeat,repeat;background-size:100% 100%,100% 100%,100% 100%,100% 100%,100% 100%,100% 100%,120px 80px;opacity:var(--wall-opacity,1);pointer-events:none}
 .cert-grid{position:absolute;inset:0;display:grid;grid-template-columns:repeat(5,1fr);grid-template-rows:repeat(2,1fr);gap:0;width:100vw;height:100vh;pointer-events:none}
 .cert-frame-chrome{position:absolute;inset:-14px;z-index:1;box-sizing:border-box;padding:38px;background:#D4A545;border:0;box-shadow:0 0 28px rgba(245,214,138,.35),0 22px 48px rgba(58,40,18,.48);pointer-events:none;will-change:transform,opacity}
 .cert-frame-moulding{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
@@ -1295,4 +1679,14 @@ html,body{margin:0;background:#050507;overflow:hidden}
 .cert-filigree.filigree-tr{top:10px;right:10px}
 .cert-filigree.filigree-bl{bottom:10px;left:10px}
 .cert-paper{position:absolute;top:50%;left:50%;z-index:2;box-sizing:border-box;display:block;border:6px solid #FFFFFF;background:transparent;object-fit:contain;image-rendering:high-quality;opacity:0;visibility:hidden;pointer-events:none}
+.web-design-section{position:relative;z-index:3;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;width:100%;min-height:60vh;padding:60px clamp(1.5rem,5vw,5rem) 2rem;background:#000000;color:#f5efdc;font-family:"Bebas Neue",Impact,sans-serif;text-transform:uppercase}
+.web-design-inner{position:relative;z-index:3;display:flex;flex-direction:column;align-items:center;gap:2rem;width:min(1120px,100%);min-height:calc(100vh - 7rem);margin:0 auto;text-align:center}
+.web-design-subtitle{box-sizing:border-box;width:min(1120px,100%);margin:0 auto;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;text-shadow:none;filter:none;color:#93C5FD;font:400 clamp(38px,min(7.2vw,11vh),120px)/1.05 'Playfair Display',Georgia,serif;letter-spacing:normal;text-align:center;text-transform:uppercase;opacity:0}
+.web-design-item{box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.5rem;width:min(360px,100%);height:220px;margin:auto 0;padding:1.5rem;border:1px solid rgba(245,239,220,.35);border-radius:14px;background:rgba(245,239,220,.04);color:#f5efdc;text-align:center;text-decoration:none;cursor:pointer;opacity:0;pointer-events:none;transition:border-color .25s ease,transform .25s ease}
+.web-design-item:hover,.web-design-item:focus-visible{border-color:#2563EB;transform:translateY(-4px);outline:none}
+.web-design-title{color:#f5efdc;font:700 28px/1.2 "Bebas Neue",Impact,sans-serif;letter-spacing:.04em}
+.web-design-type{color:rgba(245,239,220,.75);font:700 14px/1.3 "Bebas Neue",Impact,sans-serif;letter-spacing:.06em}
+.web-design-section{position:absolute;top:0;left:0;z-index:1;width:100%;height:100vh;min-height:100vh;opacity:0;visibility:hidden;pointer-events:none}
+.web-design-word{display:inline-block;white-space:pre}
+.web-design-letter{display:inline-block}
 `;
