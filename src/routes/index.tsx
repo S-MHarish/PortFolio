@@ -653,6 +653,16 @@ function AboutView() {
     const gridStage = section.querySelector<HTMLElement>(".cert-sticky-stage");
     const webDesignSection = section.nextElementSibling as HTMLElement | null;
     const studioSubtitle = webDesignSection?.querySelector<HTMLElement>(".web-design-subtitle");
+    const studioHeadingWrap =
+      webDesignSection?.querySelector<HTMLElement>(".web-design-heading-wrap");
+    const studioHeadingChars = Array.from(
+      webDesignSection?.querySelectorAll<HTMLElement>(".studio-heading-char") ?? [],
+    );
+    const studioHeadingCursors = Array.from(
+      webDesignSection?.querySelectorAll<HTMLElement>(".studio-cursor-marker") ?? [],
+    );
+    const studioUnderlines =
+      webDesignSection?.querySelector<HTMLElement>(".web-design-underlines");
     const studioFolder = webDesignSection?.querySelector<HTMLElement>(".web-design-item");
     const studioLetters = Array.from(
       webDesignSection?.querySelectorAll<HTMLElement>(".web-design-letter") ?? [],
@@ -663,8 +673,7 @@ function AboutView() {
     const gridCells = Array.from(section.querySelectorAll<HTMLElement>(".cert-grid-cell"));
     let maxProgress = 0;
     let studioRevealStarted = prefersReducedMotion;
-    let studioFolderSettled = prefersReducedMotion;
-    let studioFolderHiddenByScroll = false;
+    let studioReversed = false;
     let studioTl: gsap.core.Timeline | null = null;
     let scrollRafId = 0;
     let resizeRafId = 0;
@@ -675,23 +684,12 @@ function AboutView() {
     let lastFrameWillChange = "";
 
     if (studioSubtitle) {
-      if (prefersReducedMotion) {
-        gsap.set(studioSubtitle, {
-          opacity: 1,
-          y: 0,
-          fontSize: "28px",
-          lineHeight: 1.5,
-          color: "#93C5FD",
-        });
-      } else {
-        gsap.set(studioSubtitle, {
-          opacity: 0,
-          y: 0,
-          fontSize: "clamp(38px, min(7.2vw, 11vh), 120px)",
-          lineHeight: 1.05,
-          color: "#93C5FD",
-        });
-      }
+      gsap.set(studioSubtitle, {
+        autoAlpha: 0,
+        fontSize: "clamp(38px, min(7.2vw, 11vh), 120px)",
+        lineHeight: 1.05,
+        color: "#93C5FD",
+      });
     }
     if (studioLetters.length) {
       gsap.set(studioLetters, {
@@ -700,9 +698,21 @@ function AboutView() {
         force3D: true,
       });
     }
+    if (studioHeadingWrap) {
+      gsap.set(studioHeadingWrap, { autoAlpha: prefersReducedMotion ? 1 : 0 });
+    }
+    if (studioHeadingChars.length) {
+      gsap.set(studioHeadingChars, { autoAlpha: prefersReducedMotion ? 1 : 0 });
+    }
+    if (studioHeadingCursors.length) {
+      gsap.set(studioHeadingCursors, { autoAlpha: 0 });
+    }
+    if (studioUnderlines) {
+      gsap.set(studioUnderlines, { autoAlpha: prefersReducedMotion ? 1 : 0 });
+    }
     if (studioFolder) {
       gsap.set(studioFolder, {
-        opacity: prefersReducedMotion ? 1 : 0,
+        autoAlpha: prefersReducedMotion ? 1 : 0,
         pointerEvents: prefersReducedMotion ? "auto" : "none",
       });
     }
@@ -870,10 +880,21 @@ function AboutView() {
         webDesignSection.style.pointerEvents = scatter >= 0.75 ? "auto" : "none";
       }
 
-      if (studioSubtitle && scatter >= 1 && !studioRevealStarted) {
+      if (prefersReducedMotion) {
+        const ready = scatter >= 1;
+        if (studioHeadingWrap) gsap.set(studioHeadingWrap, { autoAlpha: ready ? 1 : 0 });
+        if (studioUnderlines) gsap.set(studioUnderlines, { autoAlpha: ready ? 1 : 0 });
+        if (studioFolder) {
+          gsap.set(studioFolder, {
+            autoAlpha: ready ? 1 : 0,
+            pointerEvents: ready ? "auto" : "none",
+          });
+        }
+      } else if (studioSubtitle && scatter >= 1 && !studioRevealStarted) {
         studioRevealStarted = true;
-        gsap.set(studioSubtitle, { opacity: 1 });
+        studioReversed = false;
         studioTl = gsap.timeline();
+        studioTl.set(studioSubtitle, { autoAlpha: 1 });
         if (studioLetters.length) {
           studioTl.to(studioLetters, {
             opacity: 1,
@@ -884,40 +905,58 @@ function AboutView() {
             force3D: true,
           });
         }
+        // Hold full sentence in the centre for 1.5 seconds, then fade out and remove
+        studioTl.to({}, { duration: 1.5 });
         studioTl.to(studioSubtitle, {
-          y: 0,
-          fontSize: "28px",
-          lineHeight: 1.5,
-          duration: 1.5,
+          autoAlpha: 0,
+          duration: 0.8,
           ease: "power2.inOut",
         });
+        // Typewriter reveal for FROM THE STUDIO in the top-left corner after sentence removal
+        if (studioHeadingWrap) {
+          const typeStart = studioTl.duration();
+          studioTl.set(studioHeadingWrap, { autoAlpha: 1 }, typeStart);
+          let prevCursor: HTMLElement | null = null;
+          studioHeadingChars.forEach((charEl, idx) => {
+            const pos = typeStart + idx * 0.08;
+            const cursorEl = studioHeadingCursors[idx];
+            studioTl?.to(charEl, { autoAlpha: 1, duration: 0.001, ease: "none" }, pos);
+            if (cursorEl) {
+              studioTl?.set(cursorEl, { autoAlpha: 1 }, pos + 0.001);
+              if (prevCursor) {
+                studioTl?.set(prevCursor, { autoAlpha: 0 }, pos + 0.001);
+              }
+              prevCursor = cursorEl;
+            }
+          });
+          if (studioUnderlines) {
+            studioTl.to(
+              studioUnderlines,
+              { autoAlpha: 1, duration: 0.35, ease: "power2.out" },
+              typeStart,
+            );
+          }
+        }
         if (studioFolder) {
           studioTl.to(studioFolder, {
-            opacity: 1,
+            autoAlpha: 1,
             duration: 0.6,
             ease: "power2.out",
             onStart: () => {
-              studioFolderSettled = true;
               studioFolder.style.pointerEvents = "auto";
+            },
+            onReverseComplete: () => {
+              studioFolder.style.pointerEvents = "none";
             },
           });
         }
-      } else if (studioFolder && studioFolderSettled) {
-        if (scatter < 1 && !studioFolderHiddenByScroll) {
-          studioFolderHiddenByScroll = true;
-          gsap.killTweensOf(studioFolder);
-          gsap.set(studioFolder, { opacity: 0, pointerEvents: "none" });
-        } else if (scatter >= 1 && studioFolderHiddenByScroll) {
-          studioFolderHiddenByScroll = false;
-          gsap.to(studioFolder, {
-            opacity: 1,
-            duration: 0.6,
-            ease: "power2.out",
-            overwrite: true,
-            onStart: () => {
-              studioFolder.style.pointerEvents = "auto";
-            },
-          });
+      } else if (studioRevealStarted && studioTl) {
+        if (scatter < 1 && !studioReversed) {
+          studioReversed = true;
+          studioTl.timeScale(2.5).reverse();
+        } else if (scatter >= 1 && studioReversed) {
+          studioReversed = false;
+          studioTl.timeScale(1).play();
         }
       }
       aboutElement.style.visibility = scatter > 0 ? "hidden" : "visible";
@@ -1077,10 +1116,35 @@ function AboutView() {
         studioTl = null;
         gsap.killTweensOf(studioSubtitle);
         studioSubtitle.style.removeProperty("opacity");
+        studioSubtitle.style.removeProperty("visibility");
         studioSubtitle.style.removeProperty("transform");
         studioSubtitle.style.removeProperty("font-size");
         studioSubtitle.style.removeProperty("line-height");
         studioSubtitle.style.removeProperty("color");
+      }
+      if (studioHeadingWrap) {
+        gsap.killTweensOf(studioHeadingWrap);
+        studioHeadingWrap.style.removeProperty("opacity");
+        studioHeadingWrap.style.removeProperty("visibility");
+      }
+      if (studioHeadingChars.length) {
+        gsap.killTweensOf(studioHeadingChars);
+        studioHeadingChars.forEach((node) => {
+          node.style.removeProperty("opacity");
+          node.style.removeProperty("visibility");
+        });
+      }
+      if (studioHeadingCursors.length) {
+        gsap.killTweensOf(studioHeadingCursors);
+        studioHeadingCursors.forEach((node) => {
+          node.style.removeProperty("opacity");
+          node.style.removeProperty("visibility");
+        });
+      }
+      if (studioUnderlines) {
+        gsap.killTweensOf(studioUnderlines);
+        studioUnderlines.style.removeProperty("opacity");
+        studioUnderlines.style.removeProperty("visibility");
       }
       if (studioLetters.length) {
         gsap.killTweensOf(studioLetters);
@@ -1092,6 +1156,7 @@ function AboutView() {
       if (studioFolder) {
         gsap.killTweensOf(studioFolder);
         studioFolder.style.removeProperty("opacity");
+        studioFolder.style.removeProperty("visibility");
         studioFolder.style.removeProperty("pointer-events");
       }
       scrollContainer.removeEventListener("scroll", scheduleProgress);
@@ -1406,21 +1471,35 @@ function AboutView() {
       </div>
     </section>
     <section className="web-design-section" aria-label="Web Design">
+      <p className="web-design-subtitle">
+        {"Designing spaces that feel like a moment worth remembering"
+          .split(" ")
+          .map((word, wordIndex, words) => (
+            <span key={wordIndex} className="web-design-word">
+              {word.split("").map((char, charIndex) => (
+                <span key={`${wordIndex}-${charIndex}`} className="web-design-letter">
+                  {char}
+                </span>
+              ))}
+              {wordIndex < words.length - 1 ? " " : null}
+            </span>
+          ))}
+      </p>
       <div className="web-design-inner">
-        <p className="web-design-subtitle">
-          {"Designing spaces that feel like a moment worth remembering"
-            .split(" ")
-            .map((word, wordIndex, words) => (
-              <span key={wordIndex} className="web-design-word">
-                {word.split("").map((char, charIndex) => (
-                  <span key={`${wordIndex}-${charIndex}`} className="web-design-letter">
-                    {char}
-                  </span>
-                ))}
-                {wordIndex < words.length - 1 ? " " : null}
+        <div className="web-design-heading-wrap">
+          <h2 className="web-design-heading" aria-label="FROM THE STUDIO">
+            {"FROM THE STUDIO".split("").map((char, charIndex) => (
+              <span key={charIndex} className="studio-heading-char">
+                {char === " " ? "\u00A0" : char}
+                <span className="studio-cursor-marker" aria-hidden="true" />
               </span>
             ))}
-        </p>
+          </h2>
+          <span className="web-design-underlines" aria-hidden="true">
+            <span className="web-design-line" />
+            <span className="web-design-line" />
+          </span>
+        </div>
         <a
           className="web-design-item"
           href="https://web-design-dun-nu.vercel.app/"
@@ -1679,10 +1758,19 @@ html,body{margin:0;background:#050507;overflow:hidden}
 .cert-filigree.filigree-tr{top:10px;right:10px}
 .cert-filigree.filigree-bl{bottom:10px;left:10px}
 .cert-paper{position:absolute;top:50%;left:50%;z-index:2;box-sizing:border-box;display:block;border:6px solid #FFFFFF;background:transparent;object-fit:contain;image-rendering:high-quality;opacity:0;visibility:hidden;pointer-events:none}
-.web-design-section{position:relative;z-index:3;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;width:100%;min-height:60vh;padding:60px clamp(1.5rem,5vw,5rem) 2rem;background:#000000;color:#f5efdc;font-family:"Bebas Neue",Impact,sans-serif;text-transform:uppercase}
-.web-design-inner{position:relative;z-index:3;display:flex;flex-direction:column;align-items:center;gap:2rem;width:min(1120px,100%);min-height:calc(100vh - 7rem);margin:0 auto;text-align:center}
-.web-design-subtitle{box-sizing:border-box;width:min(1120px,100%);margin:0 auto;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;text-shadow:none;filter:none;color:#93C5FD;font:400 clamp(38px,min(7.2vw,11vh),120px)/1.05 'Playfair Display',Georgia,serif;letter-spacing:normal;text-align:center;text-transform:uppercase;opacity:0}
-.web-design-item{box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.5rem;width:min(360px,100%);height:220px;margin:auto 0;padding:1.5rem;border:1px solid rgba(245,239,220,.35);border-radius:14px;background:rgba(245,239,220,.04);color:#f5efdc;text-align:center;text-decoration:none;cursor:pointer;opacity:0;pointer-events:none;transition:border-color .25s ease,transform .25s ease}
+.web-design-section{position:relative;z-index:3;box-sizing:border-box;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;width:100%;min-height:60vh;padding:60px clamp(1.5rem,5vw,5rem) 2rem;background:#000000;color:#f5efdc;font-family:"Bebas Neue",Impact,sans-serif;text-transform:uppercase}
+.web-design-inner{position:relative;z-index:3;display:flex;flex-direction:column;align-items:flex-start;gap:2rem;width:min(1120px,100%);margin:0 auto;text-align:left}
+.web-design-heading-wrap{width:fit-content;max-width:100%;opacity:0;visibility:hidden}
+.web-design-heading{margin:0;color:#F5EFDC;-webkit-text-fill-color:#F5EFDC;-webkit-text-stroke:2px #2563EB;paint-order:stroke fill;font:700 clamp(36px,6vw,64px)/1.1 "Bebas Neue",Impact,sans-serif;letter-spacing:.03em}
+.studio-heading-char{display:inline-block;opacity:0;visibility:hidden}
+.studio-cursor-marker{position:relative;display:inline-block;width:0;height:0;vertical-align:baseline;opacity:0;visibility:hidden}
+.studio-cursor-marker::after{position:absolute;bottom:-.05em;left:2px;width:3px;height:.95em;background:#2563EB;content:"";animation:about-caret .8s steps(2,start) infinite}
+.web-design-underlines{display:flex;flex-direction:column;gap:3px;width:100%;margin-top:8px;opacity:0;visibility:hidden}
+.web-design-line{display:block;width:100%;height:2px;border-radius:999px;background-color:#F97316;box-shadow:0 0 8px #F97316;animation:studio-underline-cycle 6s ease-in-out infinite}
+@keyframes studio-underline-cycle{0%,100%{background-color:#F97316;box-shadow:0 0 8px #F97316}33%{background-color:#EF4444;box-shadow:0 0 8px #EF4444}66%{background-color:#22C55E;box-shadow:0 0 8px #22C55E}}
+@media(prefers-reduced-motion:reduce){.web-design-line,.studio-cursor-marker::after{animation:none}}
+.web-design-subtitle{position:absolute;inset:0;z-index:4;box-sizing:border-box;width:min(1120px,90vw);height:fit-content;margin:auto;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;text-shadow:none;filter:none;color:#93C5FD;font:400 clamp(38px,min(7.2vw,11vh),120px)/1.05 'Playfair Display',Georgia,serif;letter-spacing:normal;text-align:center;text-transform:uppercase;opacity:0;visibility:hidden;pointer-events:none}
+.web-design-item{box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.5rem;width:min(360px,100%);height:220px;margin:0;padding:1.5rem;border:1px solid rgba(245,239,220,.45);border-radius:14px;background:rgba(11,18,36,.94);color:#f5efdc;text-align:center;text-decoration:none;cursor:pointer;opacity:0;visibility:hidden;pointer-events:none;transition:border-color .25s ease,transform .25s ease}
 .web-design-item:hover,.web-design-item:focus-visible{border-color:#2563EB;transform:translateY(-4px);outline:none}
 .web-design-title{color:#f5efdc;font:700 28px/1.2 "Bebas Neue",Impact,sans-serif;letter-spacing:.04em}
 .web-design-type{color:rgba(245,239,220,.75);font:700 14px/1.3 "Bebas Neue",Impact,sans-serif;letter-spacing:.06em}
