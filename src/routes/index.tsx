@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -17,7 +18,7 @@ export const Route = createFileRoute("/")({
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
         rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Anton&family=Bebas+Neue&family=Playfair+Display:wght@700;900&display=swap",
+        href: "https://fonts.googleapis.com/css2?family=Anton&family=Bebas+Neue&family=Caveat:wght@400;500;600&family=Playfair+Display:wght@700;900&display=swap",
       },
     ],
   }),
@@ -38,10 +39,13 @@ type TextBounds = {
 };
 
 type SectionId = "home" | "about";
+type MenuTargetId = "about" | "certificates" | "studio" | "contact";
 
-const NAV_ITEMS: { id: SectionId; label: string; icon: SectionId }[] = [
-  { id: "home", label: "Home", icon: "home" },
-  { id: "about", label: "About", icon: "about" },
+const MENU_ITEMS: { id: MenuTargetId; label: string }[] = [
+  { id: "about", label: "About" },
+  { id: "certificates", label: "Certificates" },
+  { id: "studio", label: "From the Studio" },
+  { id: "contact", label: "Contact" },
 ];
 
 const ABOUT_PARAGRAPHS = [
@@ -51,17 +55,51 @@ const ABOUT_PARAGRAPHS = [
   "I believe in continuous learning, thoughtful creation and building things that make an impression.",
 ];
 const ABOUT_TAGLINE = "TURNING CREATIVE VISION INTO MEANINGFUL EXPERIENCES";
+const CONTACT_LEFT = [
+  {
+    id: "phone",
+    label: "Phone",
+    href: "tel:+916369675431",
+    icon: "/assets/icons/contact.jpg",
+    external: false,
+  },
+  {
+    id: "email",
+    label: "Email",
+    href: "mailto:mohamedharish1314@gmail.com",
+    icon: "/assets/icons/mail.jpg",
+    external: false,
+  },
+] as const;
+
+const CONTACT_RIGHT = [
+  {
+    id: "linkedin",
+    label: "LinkedIn",
+    href: "https://www.linkedin.com/in/s-mohamedharish",
+    icon: "/assets/icons/link.jpg",
+    external: true,
+  },
+  {
+    id: "github",
+    label: "GitHub",
+    href: "https://github.com/S-MHarish",
+    icon: "/assets/icons/GitHub_Invertocat_White_Clearspace.png",
+    external: true,
+  },
+] as const;
 
 function Index() {
   const root = useRef<HTMLDivElement>(null);
   const reveal = useRef<HTMLElement>(null);
   const sectionView = useRef<HTMLDivElement>(null);
-  const menuTrack = useRef<HTMLDivElement>(null);
-  const menuUnderline = useRef<HTMLSpanElement>(null);
+  const menuRef = useRef<HTMLElement>(null);
+  const pendingMenuTarget = useRef<MenuTargetId | null>(null);
   const transitionLocked = useRef(false);
   const firstView = useRef(true);
   const tabOpening = useRef(false);
   const [introComplete, setIntroComplete] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [activeSection, setActiveSection] = useState<SectionId>("home");
   const [displaySection, setDisplaySection] = useState<SectionId>("home");
 
@@ -76,10 +114,13 @@ function Index() {
       t.style.strokeDashoffset = `${len}`;
     });
     const ctx = gsap.context(() => {
-      const tl = gsap.timeline({ delay: 0.2 });
+      const tl = gsap.timeline({
+        delay: 0.2,
+        onComplete: () => setIntroComplete(true),
+      });
       tl.fromTo(".mono", { opacity: 0, scale: 0.85 }, { opacity: 1, scale: 1, duration: 1, ease: "power3.out" })
         .fromTo(".bar", { scaleX: 0 }, { scaleX: 1, duration: 1.6, ease: "power2.inOut" }, 0.9)
-        .fromTo(".mono", { backgroundPosition: "150% 0%, 0% 0%" }, { backgroundPosition: "-50% 0%, 0% 0%", duration: 1.4, ease: "power2.inOut" }, 1.0)
+        .fromTo(".mono", { backgroundPosition: "-50% 0%, 0% 0%" }, { backgroundPosition: "150% 0%, 0% 0%", duration: 1.2, ease: "power2.inOut" }, 1.0)
         .to(".bar-wrap", { opacity: 0, duration: 0.3 }, 2.6)
         .set(".mono", { filter: "none" }, 2.8)
         .to(".mono", { scale: 14, duration: 1.5, ease: "power3.inOut" }, 2.8)
@@ -93,31 +134,32 @@ function Index() {
         .to(".stroke-text", { opacity: 0, duration: 1.5, ease: "power1.out" }, 13.2)
         .fromTo(".sweep", { xPercent: 0 }, { xPercent: 100, duration: 2, ease: "power2.inOut" }, 16.2);
     }, el);
-    const readyTimer = window.setTimeout(() => setIntroComplete(true), 18600);
     return () => {
-      window.clearTimeout(readyTimer);
       ctx.revert();
     };
   }, []);
 
   useEffect(() => {
-    if (!introComplete) return;
-    const moveUnderline = () => {
-      const activeButton = menuTrack.current?.querySelector<HTMLButtonElement>(
-        `[data-section="${activeSection}"]`,
-      );
-      if (!activeButton || !menuUnderline.current) return;
-      gsap.to(menuUnderline.current, {
-        x: activeButton.offsetLeft,
-        width: activeButton.offsetWidth,
-        duration: 0.45,
-        ease: "power3.out",
-      });
+    if (!menuOpen) return;
+    const handleOutsidePointer = (event: MouseEvent | TouchEvent) => {
+      const headerEl = menuRef.current;
+      if (!headerEl) return;
+      if (event.target instanceof Node && !headerEl.contains(event.target)) {
+        setMenuOpen(false);
+      }
     };
-    moveUnderline();
-    window.addEventListener("resize", moveUnderline);
-    return () => window.removeEventListener("resize", moveUnderline);
-  }, [activeSection, introComplete]);
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("mousedown", handleOutsidePointer);
+    document.addEventListener("touchstart", handleOutsidePointer, { passive: true });
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsidePointer);
+      document.removeEventListener("touchstart", handleOutsidePointer);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [menuOpen]);
 
   useEffect(() => {
     const view = sectionView.current;
@@ -148,6 +190,29 @@ function Index() {
     };
   }, [displaySection]);
 
+  const scrollToMenuTarget = useCallback((target: MenuTargetId) => {
+    const container = sectionView.current;
+    if (!container) return;
+    const reducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const vh = container.clientHeight || window.innerHeight;
+    const certSection = container.querySelector<HTMLElement>(".cert-section");
+    const contactSection = container.querySelector<HTMLElement>(".contact-section");
+    let targetTop = 0;
+    if (target === "certificates" && certSection) {
+      targetTop = certSection.offsetTop + vh + 2;
+    } else if (target === "studio" && certSection) {
+      targetTop = Math.max(0, certSection.offsetTop + certSection.offsetHeight - vh);
+    } else if (target === "contact") {
+      targetTop = contactSection ? contactSection.offsetTop : container.scrollHeight;
+    }
+    container.scrollTo({
+      top: targetTop,
+      behavior: reducedMotion ? "auto" : "smooth",
+    });
+  }, []);
+
   const selectSection = useCallback((section: SectionId) => {
     if (section === activeSection || transitionLocked.current) return;
     transitionLocked.current = true;
@@ -164,6 +229,11 @@ function Index() {
         .timeline({
           onComplete: () => {
             transitionLocked.current = false;
+            const pendingTarget = pendingMenuTarget.current;
+            pendingMenuTarget.current = null;
+            if (pendingTarget && pendingTarget !== "about") {
+              scrollToMenuTarget(pendingTarget);
+            }
           },
         })
         .to(reveal.current, { yPercent: -100, duration: 1.2, ease: "power3.inOut" }, 0)
@@ -185,7 +255,23 @@ function Index() {
         setDisplaySection(section);
       },
     });
-  }, [activeSection]);
+  }, [activeSection, scrollToMenuTarget]);
+
+  const handleMenuItemClick = useCallback(
+    (target: MenuTargetId) => {
+      setMenuOpen(false);
+      if (!introComplete) return;
+      if (activeSection !== "about") {
+        if (transitionLocked.current) return;
+        pendingMenuTarget.current = target;
+        tabOpening.current = true;
+        selectSection("about");
+        return;
+      }
+      scrollToMenuTarget(target);
+    },
+    [activeSection, introComplete, scrollToMenuTarget, selectSection],
+  );
 
   const scrollToAbout = useCallback(() => {
     if (!introComplete || activeSection !== "home" || transitionLocked.current) return;
@@ -198,7 +284,7 @@ function Index() {
     let touchStartY = 0;
     const onWheel = (event: WheelEvent) => {
       if (event.deltaY <= 0) return;
-      if (event.target instanceof Element && event.target.closest(".floating-menu")) return;
+      if (event.target instanceof Element && event.target.closest(".app-header")) return;
       if (activeSection === "home") event.preventDefault();
       scrollToAbout();
     };
@@ -206,13 +292,13 @@ function Index() {
       touchStartY = event.touches[0]?.clientY ?? 0;
     };
     const onTouchEnd = (event: TouchEvent) => {
-      if (event.target instanceof Element && event.target.closest(".floating-menu")) return;
+      if (event.target instanceof Element && event.target.closest(".app-header")) return;
       const touchEndY = event.changedTouches[0]?.clientY ?? touchStartY;
       if (touchStartY - touchEndY > 48) scrollToAbout();
     };
     const onTouchMove = (event: TouchEvent) => {
       if (activeSection !== "home") return;
-      if (event.target instanceof Element && event.target.closest(".floating-menu")) return;
+      if (event.target instanceof Element && event.target.closest(".app-header")) return;
       const currentY = event.touches[0]?.clientY ?? touchStartY;
       if (touchStartY - currentY > 8) event.preventDefault();
     };
@@ -247,28 +333,81 @@ function Index() {
       </section>
 
       <div className="app-shell">
-        <header className={`app-header${introComplete ? " menu-ready" : ""}`}>
-          <nav className="floating-menu" aria-label="Main navigation" aria-hidden={!introComplete}>
-            <div className="menu-items" ref={menuTrack}>
-              {NAV_ITEMS.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={`menu-item${activeSection === item.id ? " is-active" : ""}`}
-                  data-section={item.id}
-                  aria-label={item.label}
-                  aria-current={activeSection === item.id ? "page" : undefined}
-                  onClick={() => selectSection(item.id)}
-                  onPointerMove={(event) => tiltMenuIcon(event)}
-                  onPointerLeave={(event) => resetMenuIcon(event)}
-                >
-                  <span className="menu-label" aria-hidden="true">{item.label}</span>
-                  <span className="menu-icon"><NavIcon name={item.icon} /></span>
-                </button>
-              ))}
-              <span className="menu-underline" ref={menuUnderline} aria-hidden="true" />
-            </div>
-          </nav>
+        <header ref={menuRef} className={`app-header${introComplete ? " menu-ready" : ""}`}>
+          <button
+            type="button"
+            className={`mh-logo-btn${menuOpen ? " is-open" : ""}`}
+            aria-label="Open navigation menu"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            aria-controls="mh-nav-dropdown"
+            tabIndex={introComplete ? 0 : -1}
+            onClick={() => {
+              if (introComplete) setMenuOpen((open) => !open);
+            }}
+          >
+            <svg
+              className="mh-logo-svg"
+              width="64"
+              height="64"
+              viewBox="0 0 64 64"
+              aria-hidden="true"
+            >
+              <defs>
+                <filter id="mh-travel-glow" x="-25%" y="-25%" width="150%" height="150%">
+                  <feGaussianBlur stdDeviation="2" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+              </defs>
+              <circle cx="32" cy="32" r="30" fill="#0B1224" />
+              <circle cx="32" cy="32" r="27" fill="none" stroke="#D4A545" strokeWidth="3" />
+              <circle
+                className="mh-logo-travel"
+                cx="32"
+                cy="32"
+                r="27"
+                fill="none"
+                stroke="#F5D68A"
+                strokeWidth="3"
+                strokeLinecap="round"
+                strokeDasharray="36 133.65"
+                filter="url(#mh-travel-glow)"
+              />
+              <text
+                x="32"
+                y="33"
+                fill="#F5EFDC"
+                fontFamily="'Bebas Neue', Impact, sans-serif"
+                fontSize="22"
+                textAnchor="middle"
+                dominantBaseline="central"
+              >
+                MH
+              </text>
+            </svg>
+          </button>
+          <div
+            id="mh-nav-dropdown"
+            className={`mh-dropdown${menuOpen ? " is-open" : ""}`}
+            role="menu"
+            aria-hidden={!menuOpen}
+          >
+            {MENU_ITEMS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                role="menuitem"
+                className="mh-dropdown-item"
+                tabIndex={menuOpen ? 0 : -1}
+                onClick={() => handleMenuItemClick(item.id)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
         </header>
 
         <main className="portfolio-stage" aria-live="polite">
@@ -289,39 +428,9 @@ function Index() {
   );
 }
 
-function tiltMenuIcon(event: PointerEvent<HTMLButtonElement>) {
-  const bounds = event.currentTarget.getBoundingClientRect();
-  const x = ((event.clientX - bounds.left) / bounds.width - 0.5) * 12;
-  const y = ((event.clientY - bounds.top) / bounds.height - 0.5) * -12;
-  event.currentTarget.style.setProperty("--tilt-x", `${x}deg`);
-  event.currentTarget.style.setProperty("--tilt-y", `${y}deg`);
-}
-
-function resetMenuIcon(event: PointerEvent<HTMLButtonElement>) {
-  event.currentTarget.style.removeProperty("--tilt-x");
-  event.currentTarget.style.removeProperty("--tilt-y");
-}
-
-function NavIcon({ name }: { name: SectionId }) {
-  const shared = {
-    viewBox: "0 0 24 24",
-    fill: "none",
-    stroke: "currentColor",
-    strokeWidth: 1.6,
-    strokeLinecap: "round" as const,
-    strokeLinejoin: "round" as const,
-    "aria-hidden": true as const,
-  };
-  switch (name) {
-    case "home":
-      return <svg {...shared}><path d="m3.5 10 8.5-7 8.5 7" /><path d="M5.5 9v11h13V9M9.5 20v-6h5v6" /></svg>;
-    case "about":
-      return <svg {...shared}><circle cx="12" cy="8" r="3.3" /><path d="M5 20c.7-3.4 3.1-5.2 7-5.2s6.3 1.8 7 5.2" /></svg>;
-  }
-}
-
 function AboutView() {
   const about = useRef<HTMLElement>(null);
+  const contact = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const element = about.current;
@@ -652,6 +761,10 @@ function AboutView() {
     const frameOuter = section.querySelector<HTMLElement>(".cert-frame-outer");
     const gridStage = section.querySelector<HTMLElement>(".cert-sticky-stage");
     const webDesignSection = section.nextElementSibling as HTMLElement | null;
+    const contactSection = webDesignSection?.nextElementSibling as HTMLElement | null;
+    const studioDimOverlay = webDesignSection?.querySelector<HTMLElement>(".studio-dim-overlay");
+    const contactBookShadow = contactSection?.querySelector<HTMLElement>(".contact-book-shadow");
+    const contactBookCover = contactSection?.querySelector<HTMLElement>(".contact-book-cover");
     const studioSubtitle = webDesignSection?.querySelector<HTMLElement>(".web-design-subtitle");
     const studioHeadingWrap =
       webDesignSection?.querySelector<HTMLElement>(".web-design-heading-wrap");
@@ -682,6 +795,13 @@ function AboutView() {
     const lastShadowStates = new Array<string>(papers.length).fill("");
     const lastWillChanges = new Array<string>(papers.length).fill("");
     let lastFrameWillChange = "";
+    let lastContactWillChange = "";
+    let lastCoverWillChange = "";
+    let lastStudioWillChange = "";
+    let lastStudioTop = -1;
+    let papersSettledHidden = false;
+    let bookProgress = 0;
+    let latestScatter = 0;
 
     if (studioSubtitle) {
       gsap.set(studioSubtitle, {
@@ -727,6 +847,7 @@ function AboutView() {
     let layout = {
       viewportHeight: 0,
       certStart: 0,
+      maxWebDesignTop: 0,
       travelDistance: 760,
       totalScrollDistance: 1,
       panelWidth: 640,
@@ -753,9 +874,15 @@ function AboutView() {
         const targetScale = Math.min(targetW / panelWidth, targetH / panelHeight);
         return { targetW, targetH, gridX, gridY, targetScale };
       });
+      const certStart = section.offsetTop + viewportHeight;
+      const maxWebDesignTop = Math.max(
+        0,
+        section.offsetTop + section.offsetHeight - viewportHeight,
+      );
       layout = {
         viewportHeight,
-        certStart: section.offsetTop + viewportHeight,
+        certStart,
+        maxWebDesignTop,
         travelDistance: Math.max(window.innerWidth * 0.9, viewportHeight * 0.9, 760),
         totalScrollDistance: Math.max(1, section.offsetHeight - viewportHeight * 2),
         panelWidth,
@@ -854,6 +981,7 @@ function AboutView() {
           lastFrameWillChange = nextFrameWillChange;
           frameChrome.style.willChange = nextFrameWillChange;
         }
+        frameChrome.style.visibility = erase >= 1 ? "hidden" : "visible";
         gsap.set(frameChrome, {
           opacity: 1 - erase,
           scale: 1 - 0.08 * erase,
@@ -861,8 +989,8 @@ function AboutView() {
         });
       }
 
-      const scatterStart = spreadStart + spreadRange + totalScrollDistance * (0.4 / 15);
-      const scatterRange = totalScrollDistance * (2.2 / 15);
+      const scatterStart = spreadStart + spreadRange;
+      const scatterRange = Math.max(1, totalScrollDistance - scatterStart);
       const rawScatter = Math.min(
         1,
         Math.max(0, (scrollTop - certStart - scatterStart) / Math.max(1, scatterRange)),
@@ -870,14 +998,50 @@ function AboutView() {
       const scatter = maxProgress >= 1 && rawSpread >= 1 ? power2In(rawScatter) : 0;
       if (gridStage) {
         gridStage.style.setProperty("--wall-opacity", `${(1 - scatter).toFixed(3)}`);
+        gridStage.style.visibility = scatter >= 1 ? "hidden" : "visible";
         gridStage.style.pointerEvents = scatter > 0 ? "none" : "auto";
       }
-      if (webDesignSection) {
-        const showNextPage = scatter > 0;
-        webDesignSection.style.top = `${scrollTop}px`;
-        webDesignSection.style.opacity = showNextPage ? "1" : "0";
-        webDesignSection.style.visibility = showNextPage ? "visible" : "hidden";
+      latestScatter = scatter;
+      const { maxWebDesignTop, viewportHeight } = layout;
+
+      if (webDesignSection && scatter < 1) {
+        const showStudio = scatter > 0;
+        const studioEnter = maxProgress >= 1 && rawSpread >= 1 ? power2Out(rawScatter) : 0;
+        if (lastStudioTop !== maxWebDesignTop) {
+          lastStudioTop = maxWebDesignTop;
+          webDesignSection.style.top = `${maxWebDesignTop}px`;
+        }
+        const nextStudioWillChange = showStudio ? "transform, opacity" : "auto";
+        if (lastStudioWillChange !== nextStudioWillChange) {
+          lastStudioWillChange = nextStudioWillChange;
+          webDesignSection.style.willChange = nextStudioWillChange;
+        }
+        const pinShift = showStudio ? scrollTop - maxWebDesignTop : 0;
+        const riseShift =
+          showStudio && !prefersReducedMotion ? (1 - studioEnter) * (viewportHeight * 0.25) : 0;
+        webDesignSection.classList.remove("studio-in-view");
+        webDesignSection.style.zIndex = showStudio ? "2" : "1";
+        webDesignSection.style.opacity = showStudio ? `${studioEnter.toFixed(3)}` : "0";
+        webDesignSection.style.visibility = showStudio ? "visible" : "hidden";
         webDesignSection.style.pointerEvents = scatter >= 0.75 ? "auto" : "none";
+        webDesignSection.style.transform =
+          pinShift !== 0 || riseShift !== 0
+            ? `translate3d(0, ${(pinShift + riseShift).toFixed(1)}px, 0)`
+            : "none";
+        if (studioDimOverlay) studioDimOverlay.style.opacity = "0";
+      }
+
+      if (scatter < 1 && contactSection) {
+        contactSection.classList.remove("contact-in-view");
+        contactSection.style.opacity = "0";
+        contactSection.style.visibility = "hidden";
+        contactSection.style.pointerEvents = "none";
+        if (lastContactWillChange !== "auto") {
+          lastContactWillChange = "auto";
+          contactSection.style.willChange = "auto";
+        }
+      } else if (scatter >= 1) {
+        applyBookProgress(bookProgress);
       }
 
       if (prefersReducedMotion) {
@@ -960,6 +1124,21 @@ function AboutView() {
         }
       }
       aboutElement.style.visibility = scatter > 0 ? "hidden" : "visible";
+      aboutElement.classList.toggle("is-offscreen", scrollTop >= certStart);
+
+      if (scatter >= 1 && papersSettledHidden) return;
+      if (scatter >= 1) {
+        papersSettledHidden = true;
+        papers.forEach((paper, index) => {
+          if (lastWillChanges[index] !== "auto") {
+            lastWillChanges[index] = "auto";
+            paper.style.willChange = "auto";
+          }
+          gsap.set(paper, { autoAlpha: 0 });
+        });
+        return;
+      }
+      papersSettledHidden = false;
 
       const stepSize = 1 / papers.length;
       papers.forEach((paper, index) => {
@@ -1070,6 +1249,106 @@ function AboutView() {
       });
     };
 
+    const applyBookProgress = (rawBook: number) => {
+      if (latestScatter < 1) return;
+      const scrollTop = scrollContainer.scrollTop;
+      const { maxWebDesignTop, viewportHeight } = layout;
+      const book = power2InOut(Math.min(1, Math.max(0, rawBook)));
+
+      if (webDesignSection) {
+        const showStudio = prefersReducedMotion ? rawBook <= 0 : book < 1;
+        if (lastStudioTop !== maxWebDesignTop) {
+          lastStudioTop = maxWebDesignTop;
+          webDesignSection.style.top = `${maxWebDesignTop}px`;
+        }
+        const nextStudioWillChange =
+          !prefersReducedMotion && book > 0 && book < 1 ? "transform, opacity" : "auto";
+        if (lastStudioWillChange !== nextStudioWillChange) {
+          lastStudioWillChange = nextStudioWillChange;
+          webDesignSection.style.willChange = nextStudioWillChange;
+        }
+        const pinShift =
+          !prefersReducedMotion && book > 0 && book < 1 ? scrollTop - maxWebDesignTop : 0;
+        webDesignSection.classList.toggle("studio-in-view", showStudio);
+        webDesignSection.style.zIndex = showStudio ? "2" : "1";
+        webDesignSection.style.opacity = showStudio ? "1" : "0";
+        webDesignSection.style.visibility = showStudio ? "visible" : "hidden";
+        webDesignSection.style.pointerEvents = book <= 0 ? "auto" : "none";
+        webDesignSection.style.transform =
+          pinShift !== 0 ? `translate3d(0, ${pinShift.toFixed(1)}px, 0)` : "none";
+        if (studioDimOverlay) {
+          studioDimOverlay.style.opacity =
+            book > 0 && book < 1 && !prefersReducedMotion ? `${book.toFixed(3)}` : "0";
+        }
+      }
+
+      if (contactSection) {
+        const showContact = prefersReducedMotion ? rawBook > 0 : book > 0;
+        contactSection.classList.toggle("contact-in-view", showContact);
+        const isAnimating = !prefersReducedMotion && showContact && book < 1;
+        const nextContactWillChange = isAnimating ? "transform, opacity" : "auto";
+        if (lastContactWillChange !== nextContactWillChange) {
+          lastContactWillChange = nextContactWillChange;
+          contactSection.style.willChange = nextContactWillChange;
+        }
+        const pinnedBase =
+          showContact && (scrollTop < maxWebDesignTop + viewportHeight || isAnimating)
+            ? scrollTop - (maxWebDesignTop + viewportHeight)
+            : 0;
+        const riseOffset = isAnimating ? (1 - book) * (viewportHeight * 0.34) : 0;
+        const contactOpacity = prefersReducedMotion
+          ? showContact
+            ? 1
+            : 0
+          : showContact
+            ? Math.min(1, book * 4)
+            : 0;
+        contactSection.style.zIndex = "5";
+        contactSection.style.opacity = `${contactOpacity.toFixed(3)}`;
+        contactSection.style.visibility = showContact ? "visible" : "hidden";
+        contactSection.style.pointerEvents =
+          showContact && (prefersReducedMotion || book >= 0.85) ? "auto" : "none";
+        contactSection.style.transformOrigin = "center bottom";
+        contactSection.style.transform =
+          pinnedBase !== 0 || riseOffset !== 0
+            ? `translate3d(0, ${(pinnedBase + riseOffset).toFixed(1)}px, 0)`
+            : "";
+
+        if (contactBookCover) {
+          const coverVisible = isAnimating && book < 0.85;
+          const coverWillChange = coverVisible ? "transform, opacity" : "auto";
+          if (lastCoverWillChange !== coverWillChange) {
+            lastCoverWillChange = coverWillChange;
+            contactBookCover.style.willChange = coverWillChange;
+          }
+          const coverTiltX = isAnimating ? 75 * (1 - book) : 0;
+          const coverOpacity = isAnimating ? Math.max(0, 1 - book * 1.25) : 0;
+          contactBookCover.style.opacity = `${coverOpacity.toFixed(3)}`;
+          contactBookCover.style.visibility = coverVisible ? "visible" : "hidden";
+          contactBookCover.style.transform = coverVisible
+            ? `perspective(1200px) rotateX(${coverTiltX.toFixed(2)}deg)`
+            : "none";
+        }
+        if (contactBookShadow) {
+          const shadowOpacity = isAnimating ? Math.max(0, 1 - book * 1.15) : 0;
+          contactBookShadow.style.opacity = `${shadowOpacity.toFixed(3)}`;
+        }
+      }
+    };
+
+    gsap.registerPlugin(ScrollTrigger);
+    const bookTrigger = ScrollTrigger.create({
+      scroller: scrollContainer,
+      start: () => layout.maxWebDesignTop,
+      end: () => layout.maxWebDesignTop + Math.max(1, layout.viewportHeight),
+      scrub: prefersReducedMotion ? false : 0.6,
+      invalidateOnRefresh: true,
+      onUpdate: (self) => {
+        bookProgress = self.progress;
+        applyBookProgress(self.progress);
+      },
+    });
+
     const scheduleProgress = () => {
       if (scrollRafId !== 0) return;
       scrollRafId = window.requestAnimationFrame(() => {
@@ -1084,6 +1363,7 @@ function AboutView() {
         resizeRafId = 0;
         measureLayout();
         applyProgress();
+        ScrollTrigger.refresh();
       });
     };
 
@@ -1094,10 +1374,12 @@ function AboutView() {
       }
     });
     applyProgress();
+    ScrollTrigger.refresh();
     scrollContainer.addEventListener("scroll", scheduleProgress, { passive: true });
     window.addEventListener("resize", handleResize);
     return () => {
       isDisposed = true;
+      bookTrigger.kill();
       if (scrollRafId !== 0) window.cancelAnimationFrame(scrollRafId);
       if (resizeRafId !== 0) window.cancelAnimationFrame(resizeRafId);
       paperLoadHandlers.forEach(({ paper, onLoad }) => {
@@ -1260,10 +1542,169 @@ function AboutView() {
     };
   }, []);
 
+  useEffect(() => {
+    const contactElement = contact.current;
+    const scrollContainer = about.current?.parentElement as HTMLElement | null;
+    if (!contactElement || !scrollContainer) return;
+
+    const thankyouEl = contactElement.querySelector<HTMLElement>(".contact-thankyou");
+    const badgeEl = contactElement.querySelector<HTMLElement>(".contact-badge");
+    const signatureEl = contactElement.querySelector<SVGSVGElement>(".contact-signature");
+    const signatureStrokes = Array.from(
+      contactElement.querySelectorAll<SVGPathElement>(".contact-sig-stroke"),
+    );
+    const locationEl = contactElement.querySelector<HTMLElement>(".contact-location");
+    const copyrightEl = contactElement.querySelector<HTMLElement>(".contact-copyright");
+    const fadeNodes = [thankyouEl, badgeEl, locationEl, copyrightEl].filter(
+      (node): node is HTMLElement => Boolean(node),
+    );
+    const revealItems = Array.from(
+      contactElement.querySelectorAll<HTMLElement>(".contact-icon-link, .contact-resume-btn"),
+    );
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    const strokeLengths = signatureStrokes.map((stroke) =>
+      typeof stroke.getTotalLength === "function" ? Math.max(1, stroke.getTotalLength()) : 120,
+    );
+
+    if (prefersReducedMotion) {
+      gsap.set(fadeNodes, { autoAlpha: 1, y: 0 });
+      if (signatureEl) gsap.set(signatureEl, { autoAlpha: 1 });
+      signatureStrokes.forEach((stroke, idx) => {
+        const len = strokeLengths[idx] ?? 120;
+        stroke.style.strokeDasharray = `${len}`;
+        stroke.style.strokeDashoffset = "0";
+      });
+      gsap.set(revealItems, { autoAlpha: 1, y: 0 });
+      return;
+    }
+
+    gsap.set(fadeNodes, { autoAlpha: 0, y: 12 });
+    if (signatureEl) {
+      gsap.set(signatureEl, { autoAlpha: 1 });
+    }
+    signatureStrokes.forEach((stroke, idx) => {
+      const len = strokeLengths[idx] ?? 120;
+      stroke.style.strokeDasharray = `${len}`;
+      stroke.style.strokeDashoffset = `${len}`;
+    });
+    gsap.set(revealItems, { autoAlpha: 0, y: 12 });
+
+    let played = false;
+    let checkRafId = 0;
+    let contactTl: gsap.core.Timeline | null = null;
+    const triggerContactReveal = () => {
+      if (played) return;
+      const vh = scrollContainer.clientHeight || window.innerHeight;
+      const scrollTop = scrollContainer.scrollTop;
+      const contactTop = contactElement.offsetTop;
+      if (vh <= 0 || scrollTop <= 0 || contactTop <= 0) return;
+      // Trigger only once the user has scrolled at least 55% onto the Contact page at the end
+      if (scrollTop + vh - contactTop < vh * 0.55) return;
+
+      played = true;
+      scrollContainer.removeEventListener("scroll", scheduleCheck);
+      window.removeEventListener("resize", scheduleCheck);
+
+      contactTl = gsap.timeline();
+      if (thankyouEl) {
+        contactTl.to(thankyouEl, { autoAlpha: 1, y: 0, duration: 0.7, ease: "power2.out" }, 0);
+      }
+      if (badgeEl) {
+        contactTl.to(badgeEl, { autoAlpha: 1, y: 0, duration: 0.55, ease: "power2.out" }, 0.15);
+      }
+      if (signatureStrokes.length) {
+        const totalLen = strokeLengths.reduce((sum, len) => sum + len, 0) || 1;
+        const drawTl = gsap.timeline({ paused: true });
+        signatureStrokes.forEach((stroke, idx) => {
+          const len = strokeLengths[idx] ?? 120;
+          drawTl.to(stroke, {
+            strokeDashoffset: 0,
+            duration: Math.max(0.05, 2.5 * (len / totalLen)),
+            ease: "none",
+          });
+        });
+        contactTl.to(
+          drawTl,
+          { progress: 1, duration: 2.5, ease: "power2.inOut" },
+          0.3,
+        );
+      }
+      if (locationEl) {
+        contactTl.to(
+          locationEl,
+          { autoAlpha: 1, y: 0, duration: 0.55, ease: "power2.out" },
+          0.55,
+        );
+      }
+      if (revealItems.length) {
+        contactTl.to(
+          revealItems,
+          {
+            autoAlpha: 1,
+            y: 0,
+            duration: 0.5,
+            stagger: 0.12,
+            ease: "power2.out",
+            clearProps: "transform",
+          },
+          0.4,
+        );
+      }
+      if (copyrightEl) {
+        contactTl.to(copyrightEl, { autoAlpha: 1, y: 0, duration: 0.5, ease: "power2.out" }, 0.7);
+      }
+    };
+
+    const scheduleCheck = () => {
+      if (played || checkRafId !== 0) return;
+      checkRafId = window.requestAnimationFrame(() => {
+        checkRafId = 0;
+        triggerContactReveal();
+      });
+    };
+
+    scrollContainer.addEventListener("scroll", scheduleCheck, { passive: true });
+    window.addEventListener("resize", scheduleCheck);
+    return () => {
+      if (checkRafId !== 0) window.cancelAnimationFrame(checkRafId);
+      scrollContainer.removeEventListener("scroll", scheduleCheck);
+      window.removeEventListener("resize", scheduleCheck);
+      contactTl?.kill();
+      gsap.killTweensOf(fadeNodes);
+      if (signatureEl) {
+        gsap.killTweensOf(signatureEl);
+        signatureEl.style.removeProperty("opacity");
+        signatureEl.style.removeProperty("visibility");
+      }
+      signatureStrokes.forEach((stroke) => {
+        gsap.killTweensOf(stroke);
+        stroke.style.removeProperty("stroke-dasharray");
+        stroke.style.removeProperty("stroke-dashoffset");
+      });
+      gsap.killTweensOf(revealItems);
+      [...fadeNodes, ...revealItems].forEach((node) => {
+        node.style.removeProperty("opacity");
+        node.style.removeProperty("visibility");
+        node.style.removeProperty("transform");
+      });
+    };
+  }, []);
+
   return (
     <>
     <section className="about-layout" ref={about} aria-label="About">
       <div className="about-content">
+        <div className="about-light-bridge" aria-hidden="true">
+          <span className="about-bridge-core" />
+          <span className="about-bridge-track">
+            <span className="about-bridge-runner">
+              <span className="about-bridge-spot" />
+            </span>
+          </span>
+        </div>
         <div className="about-photo-card">
           <div className="scratch-card-float">
             <div className="scratch-card-frame">
@@ -1471,6 +1912,7 @@ function AboutView() {
       </div>
     </section>
     <section className="web-design-section" aria-label="Web Design">
+      <div className="studio-dim-overlay" aria-hidden="true" />
       <p className="web-design-subtitle">
         {"Designing spaces that feel like a moment worth remembering"
           .split(" ")
@@ -1510,6 +1952,137 @@ function AboutView() {
           <span className="web-design-type">Stage &amp; Flower Decorators (Web Design)</span>
         </a>
       </div>
+    </section>
+    <section className="contact-section" ref={contact} aria-label="Contact">
+      <div className="contact-book-shadow" aria-hidden="true" />
+      <div className="contact-book-cover" aria-hidden="true" />
+      <div className="contact-upper">
+        <p className="contact-thankyou">Thank you for visiting</p>
+        <div className="contact-badge">
+          <span className="contact-badge-dot" aria-hidden="true" />
+          <span>Open to internships and projects</span>
+        </div>
+        <svg
+          className="contact-signature"
+          viewBox="0 0 396 60"
+          role="img"
+          aria-label="S. Mohamed Harish"
+        >
+          <path
+            className="contact-sig-stroke"
+            d="M 35 19 C 30 12, 16 13, 15 21 C 14 29, 36 31, 35 40 C 34 48, 17 48, 12 42"
+            fill="none"
+            stroke="#F5EFDC"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            className="contact-sig-stroke"
+            d="M 43 44 L 44 45"
+            fill="none"
+            stroke="#F5EFDC"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+          />
+          <path
+            className="contact-sig-stroke"
+            d="M 63 45 C 65 32, 68 20, 71 15 C 74 26, 77 36, 80 41 C 83 32, 88 20, 92 15 C 94 27, 96 38, 99 45"
+            fill="none"
+            stroke="#F5EFDC"
+            strokeWidth="2.3"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            className="contact-sig-stroke"
+            d="M 99 45 C 103 45, 105 31, 113 30 C 120 30, 120 45, 111 45 C 104 45, 105 33, 114 33 C 122 33, 129 19, 127 13 C 125 13, 123 31, 124 45 C 126 36, 132 30, 136 33 C 138 35, 136 45, 141 45 C 146 45, 143 32, 151 31 C 157 31, 156 45, 148 45 C 143 45, 154 34, 156 32 C 156 38, 156 45, 161 45 C 163 36, 167 30, 169 33 C 170 38, 169 45, 170 45 C 172 36, 176 30, 179 33 C 180 38, 179 45, 180 45 C 182 36, 186 30, 189 33 C 191 37, 190 45, 194 45 C 199 44, 206 38, 204 32 C 202 29, 196 34, 197 41 C 198 46, 206 45, 210 42 C 212 40, 211 31, 219 31 C 224 31, 223 45, 215 45 C 211 45, 224 26, 226 13 C 227 13, 223 36, 225 45 C 226 46, 229 45, 231 43"
+            fill="none"
+            stroke="#F5EFDC"
+            strokeWidth="1.9"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            className="contact-sig-stroke"
+            d="M 251 15 C 249 26, 247 37, 245 46"
+            fill="none"
+            stroke="#F5EFDC"
+            strokeWidth="2.3"
+            strokeLinecap="round"
+          />
+          <path
+            className="contact-sig-stroke"
+            d="M 271 15 C 269 27, 267 37, 265 46"
+            fill="none"
+            stroke="#F5EFDC"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+          />
+          <path
+            className="contact-sig-stroke"
+            d="M 244 31 C 254 30, 265 29, 276 31"
+            fill="none"
+            stroke="#F5EFDC"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+          />
+          <path
+            className="contact-sig-stroke"
+            d="M 290 33 C 283 30, 278 39, 282 44 C 286 47, 292 38, 293 33 C 293 39, 292 45, 297 45 C 300 39, 302 31, 305 32 C 308 33, 310 31, 311 35 C 311 39, 310 45, 315 45 C 318 39, 320 32, 321 32 C 321 37, 320 45, 325 45 C 329 40, 333 31, 336 32 C 338 33, 333 37, 338 41 C 340 44, 332 47, 330 44 C 345 36, 351 20, 349 14 C 347 14, 344 33, 346 45 C 349 36, 355 30, 359 33 C 361 36, 359 45, 364 45 C 369 45, 376 43, 384 41"
+            fill="none"
+            stroke="#F5EFDC"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            className="contact-sig-stroke"
+            d="M 321 23 L 322 24"
+            fill="none"
+            stroke="#F5EFDC"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+          />
+        </svg>
+        <p className="contact-location">Karur, Tamil Nadu</p>
+      </div>
+      <div className="contact-row-bar">
+        <div className="contact-group contact-group-left">
+          {CONTACT_LEFT.map((item) => (
+            <a
+              key={item.id}
+              className="contact-icon-link"
+              href={item.href}
+              aria-label={item.label}
+            >
+              <img className="contact-icon-img" src={item.icon} alt="" aria-hidden="true" />
+            </a>
+          ))}
+        </div>
+        <a
+          className="contact-resume-btn"
+          href="/assets/resume/S_MOHAMED_HARISH_RESUME.pdf"
+          download="S_MOHAMED_HARISH_RESUME.pdf"
+        >
+          RESUME
+        </a>
+        <div className="contact-group contact-group-right">
+          {CONTACT_RIGHT.map((item) => (
+            <a
+              key={item.id}
+              className="contact-icon-link"
+              href={item.href}
+              aria-label={item.label}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <img className="contact-icon-img" src={item.icon} alt="" aria-hidden="true" />
+            </a>
+          ))}
+        </div>
+      </div>
+      <p className="contact-copyright">© 2026 S. Mohamed Harish. All rights reserved.</p>
     </section>
     </>
   );
@@ -1670,15 +2243,17 @@ function NameSvg({ id, lines }: { id: string; lines: string[] }) {
 
 const css = `
 html,body{margin:0;background:#050507;overflow:hidden}
+html,body,.portfolio-view,.view-about,.about-layout{scrollbar-width:none;-ms-overflow-style:none}
+html::-webkit-scrollbar,body::-webkit-scrollbar,.portfolio-view::-webkit-scrollbar,.view-about::-webkit-scrollbar,.about-layout::-webkit-scrollbar{display:none}
 .intro-root{position:fixed;inset:0;background:#050507;overflow:hidden;font-family:'Playfair Display',Georgia,serif}
 .loader,.reveal{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
   background:radial-gradient(circle at center, rgba(120,120,140,.12) 0%, rgba(5,5,7,0) 55%), #050507}
 .reveal{opacity:0;overflow:visible;background:#000}
 .mono-wrap{display:flex;flex-direction:column;align-items:center;gap:2rem}
 .mono{position:relative;overflow:hidden;font-weight:900;font-size:clamp(5rem,22vw,14rem);line-height:1;letter-spacing:-.02em;
-  background:linear-gradient(100deg,transparent 40%,rgba(255,255,255,.9) 50%,transparent 60%) 150% 0%/250% 100% no-repeat,linear-gradient(180deg,#ffffff 0%,#c9ccd3 35%,#7d818a 55%,#e8eaee 75%,#9a9ea7 100%);
-  -webkit-background-clip:text;background-clip:text;color:transparent;
-  filter:drop-shadow(0 0 24px rgba(210,215,225,.28));will-change:transform;padding:0 .05em}
+  background:linear-gradient(115deg,transparent 36%,rgba(255,255,255,.3) 50%,transparent 64%) -50% 0%/250% 100% no-repeat,linear-gradient(180deg,#F5F5F5 0%,#C9CED6 50%,#FFFFFF 88%,#E5E7EB 100%);
+  -webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-stroke:1px #E5E7EB;paint-order:stroke fill;
+  filter:drop-shadow(0 0 28px rgba(245,245,245,.36));will-change:transform;padding:0 .05em}
 .shine{position:absolute;inset:0;width:40%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.55),transparent);mix-blend-mode:overlay}
 .bar-wrap{width:min(220px,50vw);height:1px;background:rgba(255,255,255,.08)}
 .bar{height:100%;background:linear-gradient(90deg,transparent,#d8dbe0,transparent);transform-origin:left;transform:scaleX(0)}
@@ -1689,23 +2264,19 @@ html,body{margin:0;background:#050507;overflow:hidden}
 .stroke-text .nm{fill:none;stroke:#ff2d3d;stroke-width:2;stroke-dasharray:3000;stroke-dashoffset:3000}
 
 .app-shell{position:absolute;inset:0;z-index:2;pointer-events:none;background:radial-gradient(ellipse at 76% -12%,rgba(212,175,55,.1),transparent 46%)}
-.app-header{position:absolute;top:2rem;right:clamp(1rem,5vw,5rem);z-index:5;opacity:0;visibility:hidden;transform:translateY(-8px);transition:opacity .45s ease,transform .45s ease,visibility .45s;pointer-events:none}
+.app-header{position:absolute;top:16px;right:16px;z-index:20;opacity:0;visibility:hidden;transform:translateY(-8px);transition:opacity .6s ease,transform .6s ease,visibility .6s;pointer-events:none}
 .app-header.menu-ready{opacity:1;visibility:visible;transform:translateY(0);pointer-events:auto}
-.floating-menu{padding:.32rem;background:rgba(13,14,17,.76);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid rgba(192,192,192,.34);border-radius:999px;box-shadow:inset 0 0 20px rgba(212,175,55,.09),0 12px 40px rgba(0,0,0,.32)}
-.menu-items{position:relative;display:flex;align-items:center}
-.menu-item{position:relative;display:grid;place-items:center;width:3.25rem;height:3.15rem;padding:0;border:0;border-radius:50%;background:transparent;color:#c0c0c0;cursor:pointer;perspective:700px;isolation:isolate}
-.menu-item:focus-visible{outline:1px solid #d4af37;outline-offset:2px}
-.menu-icon{position:relative;z-index:1;display:grid;place-items:center;width:2.35rem;height:2.35rem;transform-style:preserve-3d;transform:translateZ(0) rotateX(var(--tilt-y,0deg)) rotateY(var(--tilt-x,0deg));transition:transform .22s ease,color .2s ease}
-.menu-icon::before{content:"";position:absolute;inset:0;z-index:-1;border:1px solid rgba(212,175,55,.72);border-radius:50%;background:radial-gradient(circle,rgba(212,175,55,.2),rgba(212,175,55,.02) 70%);box-shadow:0 0 18px rgba(212,175,55,.34);opacity:0;transform:scale(.62) translateZ(-5px);transition:opacity .22s ease,transform .22s ease}
-.menu-icon svg{width:1.35rem;height:1.35rem;filter:drop-shadow(0 0 0 transparent);transition:filter .22s ease}
-.menu-item:hover,.menu-item:focus-visible,.menu-item.is-active{color:#d4af37}
-.menu-item:hover .menu-icon,.menu-item:focus-visible .menu-icon{transform:translateZ(14px) rotateX(var(--tilt-y,0deg)) rotateY(var(--tilt-x,0deg)) scale(1.04)}
-.menu-item:hover .menu-icon::before,.menu-item:focus-visible .menu-icon::before{opacity:1;transform:scale(1) translateZ(-5px)}
-.menu-item.is-active .menu-icon::before{opacity:.42;transform:scale(.88) translateZ(-5px)}
-.menu-item:hover .menu-icon svg{filter:drop-shadow(0 0 6px rgba(212,175,55,.6))}
-.menu-label{position:absolute;top:-1.55rem;left:50%;z-index:2;color:#d4af37;font:500 .68rem/1 "Playfair Display",Georgia,serif;letter-spacing:.08em;white-space:nowrap;opacity:0;transform:translate(-50%,8px);transition:opacity .2s ease,transform .2s ease;pointer-events:none}
-.menu-item:hover .menu-label,.menu-item:focus-visible .menu-label{opacity:1;transform:translate(-50%,0)}
-.menu-underline{position:absolute;left:0;bottom:-.46rem;width:0;height:2px;border-radius:2px;background:#d4af37;box-shadow:0 0 10px rgba(212,175,55,.6);pointer-events:none}
+.mh-logo-btn{display:inline-flex;align-items:center;justify-content:center;width:64px;height:64px;padding:0;border:0;background:transparent;box-shadow:none;cursor:pointer;transition:transform .2s ease}
+.mh-logo-btn:hover,.mh-logo-btn:focus-visible,.mh-logo-btn.is-open{transform:scale(1.05);outline:none}
+.mh-logo-svg{display:block;width:64px;height:64px;overflow:visible}
+.mh-logo-travel{stroke-dashoffset:0;animation:mh-logo-orbit 4s linear infinite}
+.app-header:not(.menu-ready) .mh-logo-travel{animation-play-state:paused}
+@keyframes mh-logo-orbit{0%{stroke-dashoffset:0}100%{stroke-dashoffset:-169.65}}
+@media(prefers-reduced-motion:reduce){.mh-logo-travel{animation:none;display:none}}
+.mh-dropdown{position:absolute;top:calc(100% + 10px);right:0;display:flex;flex-direction:column;gap:2px;min-width:176px;padding:8px;border:1px solid #F5EFDC;border-radius:12px;background:#0B1224;box-shadow:0 16px 36px rgba(0,0,0,.55);opacity:0;visibility:hidden;transform:translateY(-6px);transition:opacity .2s ease,transform .2s ease,visibility .2s;pointer-events:none}
+.mh-dropdown.is-open{opacity:1;visibility:visible;transform:translateY(0);pointer-events:auto}
+.mh-dropdown-item{display:block;width:100%;padding:9px 14px;border:0;border-radius:8px;background:transparent;color:#F5EFDC;font:400 16px/1.25 "Bebas Neue",Impact,sans-serif;letter-spacing:.08em;text-align:left;text-transform:uppercase;cursor:pointer;transition:color .18s ease,background-color .18s ease}
+.mh-dropdown-item:hover,.mh-dropdown-item:focus-visible{color:#D4A545;background:rgba(212,165,69,.14);outline:none}
 .portfolio-stage{position:absolute;inset:0;z-index:1;perspective:1200px;pointer-events:none}
 .portfolio-view{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;transform-style:preserve-3d;backface-visibility:hidden;pointer-events:auto}
 .home-view{position:absolute;inset:0;pointer-events:none}
@@ -1720,21 +2291,32 @@ html,body{margin:0;background:#050507;overflow:hidden}
 .scratch-photo{display:block;width:100%;height:100%;object-fit:cover;object-position:center top}
 .scratch-front{position:absolute;inset:0;z-index:1}
 .scratch-canvas{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
-.about-copy{min-width:0;color:#f5efdc;font-family:"Bebas Neue",Impact,sans-serif;font-weight:700;text-shadow:none;filter:none}
-.about-heading{margin:0 0 1.3rem;color:#f5efdc;-webkit-text-fill-color:#f5efdc;font:700 48px/1.15 "Bebas Neue",Impact,sans-serif;text-transform:uppercase;-webkit-text-stroke:3px #2563eb;paint-order:stroke fill;text-shadow:none;filter:none}
+.about-copy{position:relative;box-sizing:border-box;min-width:0;margin-top:30px;padding:40px;border-radius:8px;background-color:#f8fafc;background-image:url("/notebook-paper.jpg");background-size:1024px 682px;background-position:center -15px;background-repeat:repeat-y;box-shadow:0 18px 44px rgba(0,0,0,.55);color:#1E293B;font-family:'Caveat',cursive;font-weight:500;text-transform:none}
+.about-content{position:relative}
+.about-photo-card,.about-copy{position:relative;z-index:1}
+.about-light-bridge{position:absolute;top:228px;left:314px;z-index:0;width:calc(clamp(2rem,5vw,5rem) + 24px);height:40px;transform:translateY(-50%);pointer-events:none;color:#14B8A6;animation:about-bridge-color 8s linear infinite;-webkit-mask-image:linear-gradient(90deg,transparent 0%,#000 18%,#000 82%,transparent 100%);mask-image:linear-gradient(90deg,transparent 0%,#000 18%,#000 82%,transparent 100%)}
+.about-bridge-core{position:absolute;top:50%;left:0;right:0;height:2px;transform:translateY(-50%);background:linear-gradient(90deg,transparent 0%,currentColor 16%,currentColor 84%,transparent 100%);box-shadow:0 0 12px 1px currentColor}
+.about-bridge-track{position:absolute;top:50%;left:12px;right:12px;height:12px;transform:translateY(-50%)}
+.about-bridge-runner{position:absolute;inset:0;will-change:transform;animation:about-bridge-shimmer 4s ease-in-out infinite alternate}
+.about-bridge-spot{position:absolute;top:50%;left:0;width:28px;height:6px;border-radius:999px;transform:translate(-50%,-50%);background:radial-gradient(ellipse at center,rgba(255,255,255,.92) 0%,currentColor 45%,transparent 78%);box-shadow:0 0 12px 2px currentColor;filter:brightness(1.3)}
+@keyframes about-bridge-color{0%,100%{color:#14B8A6}33.33%{color:#8B5CF6}66.67%{color:#F5D68A}}
+@keyframes about-bridge-shimmer{0%{transform:translate3d(0%,0,0)}100%{transform:translate3d(100%,0,0)}}
+.about-layout.is-offscreen .about-light-bridge,.about-layout.is-offscreen .about-bridge-runner{animation-play-state:paused}
+@media(prefers-reduced-motion:reduce){.about-light-bridge,.about-bridge-runner{animation:none}.about-bridge-runner{transform:translate3d(50%,0,0)}}
+.about-heading{margin:0 0 42.5px;color:#1E293B;-webkit-text-fill-color:#1E293B;font:600 32px/42.5px 'Caveat',cursive;text-transform:uppercase;-webkit-text-stroke:0;text-shadow:.5px .5px 0 rgba(0,0,0,.15);filter:none;mix-blend-mode:multiply}
 .about-heading-letter,.about-type-char,.about-tagline-letter{opacity:0;visibility:hidden}
 .about-cursor-marker{position:relative;display:inline-block;width:0;height:0;vertical-align:baseline;opacity:0;visibility:hidden}
-.about-cursor-marker::after{position:absolute;bottom:-.05em;left:1px;width:2px;height:1em;background:#d4af37;content:"";animation:about-caret .8s steps(2,start) infinite}
+.about-cursor-marker::after{position:absolute;bottom:-.05em;left:1px;width:2px;height:1em;background:#1E293B;content:"";animation:about-caret .8s steps(2,start) infinite}
 @keyframes about-caret{50%{opacity:0}}
 .about-tagline{align-self:center;width:100%;margin:0 auto;color:#f5efdc;-webkit-text-fill-color:#f5efdc;font:700 clamp(13px,5vw,48px)/1.2 "Bebas Neue",Impact,sans-serif;text-align:center;text-transform:uppercase;white-space:nowrap;-webkit-text-stroke:3px #2563eb;paint-order:stroke fill;text-shadow:none;filter:none}
 .about-tagline-word,.about-word{display:inline-block;white-space:nowrap}
 .about-tagline-letter{display:inline-block;white-space:pre}
-.about-paragraphs{display:grid;gap:1rem}
-.about-paragraph{margin:0;color:#f5efdc;font:700 22px/1.6 "Bebas Neue",Impact,sans-serif;text-transform:uppercase;text-shadow:none;filter:none}
+.about-paragraphs{display:grid;gap:0}
+.about-paragraph{margin:0;color:#1E293B;font:500 26px/42.5px 'Caveat',cursive;letter-spacing:.01em;text-transform:none;text-shadow:.5px .5px 0 rgba(0,0,0,.15);filter:none;mix-blend-mode:multiply}
 .about-type-char{display:inline}
-@media(max-width:760px){.app-header{top:1.2rem;right:1rem}.menu-item{width:2.8rem;height:2.8rem}.menu-icon{width:2.1rem;height:2.1rem}.about-layout{padding:calc(6rem - 10px) 1.25rem calc(2rem - 10px)}.about-content{grid-template-columns:minmax(0,326px);justify-content:center;gap:2.5rem;width:min(560px,100%)}.about-photo-card{justify-self:center}.about-copy{width:100%}}
-@media(max-width:380px){.menu-item{width:2.55rem;height:2.7rem}.menu-icon{width:1.95rem;height:1.95rem}.menu-icon svg{width:1.2rem;height:1.2rem}.about-layout{padding-right:1rem;padding-left:1rem}.about-content{grid-template-columns:minmax(0,1fr)}.about-tagline{font-size:clamp(13px,4.8vw,44px)}}
-.view-about{display:block;overflow-y:auto;overscroll-behavior:contain}
+@media(max-width:760px){.about-layout{padding:calc(6rem - 10px) 1.25rem calc(2rem - 10px)}.about-content{grid-template-columns:minmax(0,326px);justify-content:center;gap:2.5rem;width:min(560px,100%)}.about-photo-card{justify-self:center}.about-copy{width:100%;padding:40px 24px}.about-light-bridge{display:none}}
+@media(max-width:380px){.about-layout{padding-right:1rem;padding-left:1rem}.about-content{grid-template-columns:minmax(0,1fr)}.about-tagline{font-size:clamp(13px,4.8vw,44px)}}
+.view-about{display:block;overflow-y:auto;overscroll-behavior:contain;perspective:1200px}
 .about-layout{height:auto;min-height:100%;overflow-y:visible}
 .cert-section{display:grid;place-items:center;width:100%;min-height:100vh;background:#0B1224}
 .cert-frame-outer{box-sizing:content-box;width:fit-content;padding:24px;background:#C9A24A;border:2px solid #E8C27A}
@@ -1744,7 +2326,7 @@ html,body{margin:0;background:#050507;overflow:hidden}
 .about-layout{position:sticky;top:0;z-index:1}
 .cert-frame-outer{position:relative;width:min(640px,calc(100vw - 80px));aspect-ratio:640/452;background:transparent;border-color:transparent}
 .cert-sticky-stage{position:sticky;top:0;display:grid;place-items:center;width:100vw;height:100vh;background:transparent;opacity:0;visibility:hidden;pointer-events:auto;clip-path:circle(0px at 50% 50%)}
-.cert-sticky-stage::before{content:"";position:absolute;inset:0;z-index:0;background-color:#C9B79C;background-image:radial-gradient(ellipse 20% 38% at 22% 0%,rgba(245,214,138,.88) 0%,rgba(245,214,138,.3) 42%,rgba(245,214,138,0) 76%),radial-gradient(ellipse 22% 40% at 50% 0%,rgba(245,214,138,.92) 0%,rgba(245,214,138,.34) 45%,rgba(245,214,138,0) 78%),radial-gradient(ellipse 20% 38% at 78% 0%,rgba(245,214,138,.88) 0%,rgba(245,214,138,.3) 42%,rgba(245,214,138,0) 76%),radial-gradient(ellipse 18% 26% at 25% 100%,rgba(245,214,138,.42) 0%,rgba(245,214,138,0) 75%),radial-gradient(ellipse 18% 26% at 50% 100%,rgba(245,214,138,.45) 0%,rgba(245,214,138,0) 75%),radial-gradient(ellipse 18% 26% at 75% 100%,rgba(245,214,138,.42) 0%,rgba(245,214,138,0) 75%),url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='80' viewBox='0 0 120 80'%3E%3Crect width='120' height='80' fill='%23A89074'/%3E%3Cdefs%3E%3ClinearGradient id='b' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23E0CDB0'/%3E%3Cstop offset='25%25' stop-color='%23C9B79C'/%3E%3Cstop offset='85%25' stop-color='%23C1AE92'/%3E%3Cstop offset='100%25' stop-color='%23B49E82'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cg stroke='%23E0CDB0' stroke-opacity='.55' stroke-width='1'%3E%3Crect x='2' y='2' width='116' height='36' rx='2' fill='url(%23b)'/%3E%3Crect x='-58' y='42' width='116' height='36' rx='2' fill='url(%23b)'/%3E%3Crect x='62' y='42' width='116' height='36' rx='2' fill='url(%23b)'/%3E%3C/g%3E%3C/svg%3E");background-repeat:no-repeat,no-repeat,no-repeat,no-repeat,no-repeat,no-repeat,repeat;background-size:100% 100%,100% 100%,100% 100%,100% 100%,100% 100%,100% 100%,120px 80px;opacity:var(--wall-opacity,1);pointer-events:none}
+.cert-sticky-stage::before{content:"";position:absolute;inset:0;z-index:0;background:#2B1B10;opacity:var(--wall-opacity,1);pointer-events:none}
 .cert-grid{position:absolute;inset:0;display:grid;grid-template-columns:repeat(5,1fr);grid-template-rows:repeat(2,1fr);gap:0;width:100vw;height:100vh;pointer-events:none}
 .cert-frame-chrome{position:absolute;inset:-14px;z-index:1;box-sizing:border-box;padding:38px;background:#D4A545;border:0;box-shadow:0 0 28px rgba(245,214,138,.35),0 22px 48px rgba(58,40,18,.48);pointer-events:none;will-change:transform,opacity}
 .cert-frame-moulding{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
@@ -1758,7 +2340,8 @@ html,body{margin:0;background:#050507;overflow:hidden}
 .cert-filigree.filigree-tr{top:10px;right:10px}
 .cert-filigree.filigree-bl{bottom:10px;left:10px}
 .cert-paper{position:absolute;top:50%;left:50%;z-index:2;box-sizing:border-box;display:block;border:6px solid #FFFFFF;background:transparent;object-fit:contain;image-rendering:high-quality;opacity:0;visibility:hidden;pointer-events:none}
-.web-design-section{position:relative;z-index:3;box-sizing:border-box;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;width:100%;min-height:60vh;padding:60px clamp(1.5rem,5vw,5rem) 2rem;background:#000000;color:#f5efdc;font-family:"Bebas Neue",Impact,sans-serif;text-transform:uppercase}
+.web-design-section{position:relative;z-index:2;box-sizing:border-box;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;width:100%;min-height:60vh;padding:60px clamp(1.5rem,5vw,5rem) 2rem;background:#000000;color:#f5efdc;font-family:"Bebas Neue",Impact,sans-serif;text-transform:uppercase}
+.studio-dim-overlay{position:absolute;inset:0;z-index:8;background:linear-gradient(180deg,rgba(0,0,0,.18) 0%,rgba(0,0,0,.45) 60%,rgba(0,0,0,.72) 100%);opacity:0;pointer-events:none}
 .web-design-inner{position:relative;z-index:3;display:flex;flex-direction:column;align-items:flex-start;gap:2rem;width:min(1120px,100%);margin:0 auto;text-align:left}
 .web-design-heading-wrap{width:fit-content;max-width:100%;opacity:0;visibility:hidden}
 .web-design-heading{margin:0;color:#F5EFDC;-webkit-text-fill-color:#F5EFDC;-webkit-text-stroke:2px #2563EB;paint-order:stroke fill;font:700 clamp(36px,6vw,64px)/1.1 "Bebas Neue",Impact,sans-serif;letter-spacing:.03em}
@@ -1766,7 +2349,8 @@ html,body{margin:0;background:#050507;overflow:hidden}
 .studio-cursor-marker{position:relative;display:inline-block;width:0;height:0;vertical-align:baseline;opacity:0;visibility:hidden}
 .studio-cursor-marker::after{position:absolute;bottom:-.05em;left:2px;width:3px;height:.95em;background:#2563EB;content:"";animation:about-caret .8s steps(2,start) infinite}
 .web-design-underlines{display:flex;flex-direction:column;gap:3px;width:100%;margin-top:8px;opacity:0;visibility:hidden}
-.web-design-line{display:block;width:100%;height:2px;border-radius:999px;background-color:#F97316;box-shadow:0 0 8px #F97316;animation:studio-underline-cycle 6s ease-in-out infinite}
+.web-design-line{display:block;width:100%;height:2px;border-radius:999px;background-color:#F97316;box-shadow:0 0 8px #F97316;animation:studio-underline-cycle 6s ease-in-out infinite;animation-play-state:paused}
+.web-design-section.studio-in-view .web-design-line{animation-play-state:running}
 @keyframes studio-underline-cycle{0%,100%{background-color:#F97316;box-shadow:0 0 8px #F97316}33%{background-color:#EF4444;box-shadow:0 0 8px #EF4444}66%{background-color:#22C55E;box-shadow:0 0 8px #22C55E}}
 @media(prefers-reduced-motion:reduce){.web-design-line,.studio-cursor-marker::after{animation:none}}
 .web-design-subtitle{position:absolute;inset:0;z-index:4;box-sizing:border-box;width:min(1120px,90vw);height:fit-content;margin:auto;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;text-shadow:none;filter:none;color:#93C5FD;font:400 clamp(38px,min(7.2vw,11vh),120px)/1.05 'Playfair Display',Georgia,serif;letter-spacing:normal;text-align:center;text-transform:uppercase;opacity:0;visibility:hidden;pointer-events:none}
@@ -1777,4 +2361,24 @@ html,body{margin:0;background:#050507;overflow:hidden}
 .web-design-section{position:absolute;top:0;left:0;z-index:1;width:100%;height:100vh;min-height:100vh;opacity:0;visibility:hidden;pointer-events:none}
 .web-design-word{display:inline-block;white-space:pre}
 .web-design-letter{display:inline-block}
+.contact-section{position:relative;z-index:3;box-sizing:border-box;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;width:100%;min-height:100vh;padding:2rem 10px 14px;border-bottom:2px solid rgba(245,239,220,.28);background:#000000;box-shadow:0 -18px 48px rgba(0,0,0,.65);color:#f5efdc;font-family:"Bebas Neue",Impact,sans-serif;transform-origin:center bottom;opacity:0;visibility:hidden;pointer-events:none}
+.contact-book-shadow{position:absolute;inset:0;z-index:8;background:linear-gradient(180deg,rgba(0,0,0,.12) 0%,rgba(0,0,0,.45) 55%,rgba(0,0,0,.85) 100%);opacity:0;pointer-events:none}
+.contact-book-cover{position:absolute;inset:0;z-index:9;border-top:2px solid rgba(245,239,220,.55);border-bottom:3px solid rgba(245,239,220,.4);background:linear-gradient(180deg,#0D1424 0%,#070B14 100%);box-shadow:0 -16px 40px rgba(0,0,0,.65);transform-origin:center bottom;backface-visibility:hidden;opacity:0;visibility:hidden;pointer-events:none}
+.contact-upper{display:flex;flex-direction:column;align-items:center;gap:1.15rem;margin:auto 0;padding:0 1rem;text-align:center}
+.contact-thankyou{margin:0;color:#F5EFDC;font:400 18px/1.4 'Playfair Display',Georgia,serif;letter-spacing:.02em;opacity:0;visibility:hidden}
+.contact-badge{display:inline-flex;align-items:center;gap:.55rem;padding:.45rem 1rem;border:1px solid rgba(245,239,220,.28);border-radius:999px;background:rgba(245,239,220,.05);color:#F5EFDC;font:400 14px/1.2 'Playfair Display',Georgia,serif;opacity:0;visibility:hidden}
+.contact-badge-dot{width:8px;height:8px;border-radius:50%;background:#22C55E;box-shadow:0 0 8px rgba(34,197,94,.8);animation:contact-dot-blink 1.2s ease-in-out infinite}
+.contact-section:not(.contact-in-view) .contact-badge-dot{animation-play-state:paused}
+@keyframes contact-dot-blink{0%,100%{opacity:1}50%{opacity:.25}}
+@media(prefers-reduced-motion:reduce){.contact-badge-dot{animation:none}}
+.contact-signature{display:block;width:min(440px,92vw);height:auto;margin:.25rem 0 0;overflow:visible;filter:drop-shadow(1px 1px 0 rgba(0,0,0,.3));opacity:0;visibility:hidden}
+.contact-location{margin:0;color:rgba(245,239,220,.7);font:500 14px/1.3 'Playfair Display',Georgia,serif;font-variant:small-caps;letter-spacing:.12em;opacity:0;visibility:hidden}
+.contact-row-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:30px;width:100%;margin-bottom:60px}
+.contact-group{display:flex;align-items:center;gap:14px}
+.contact-icon-link{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;width:56px;height:56px;overflow:hidden;border:4px solid #F97316;border-radius:50%;background:#000000;text-decoration:none;cursor:pointer;opacity:0;visibility:hidden;transition:transform .2s ease,border-color .2s ease}
+.contact-icon-link:hover,.contact-icon-link:focus-visible{border-color:#FB923C;transform:scale(1.08);outline:none}
+.contact-icon-img{display:block;width:100%;height:100%;object-fit:cover;object-position:center}
+.contact-resume-btn{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:10px 28px;border:1px solid #F5EFDC;border-radius:8px;background:transparent;color:#F5EFDC;font:700 20px/1 "Bebas Neue",Impact,sans-serif;letter-spacing:.06em;text-transform:uppercase;text-decoration:none;cursor:pointer;opacity:0;visibility:hidden;transition:background-color .2s ease,color .2s ease,transform .2s ease}
+.contact-resume-btn:hover,.contact-resume-btn:focus-visible{background:#F5EFDC;color:#000000;transform:scale(1.04);outline:none}
+.contact-copyright{margin:0;color:rgba(245,239,220,.6);font:400 12px/1.3 'Playfair Display',Georgia,serif;text-align:center;opacity:0;visibility:hidden}
 `;
