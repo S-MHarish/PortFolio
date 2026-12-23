@@ -776,7 +776,9 @@ function AboutView() {
     );
     const studioUnderlines =
       webDesignSection?.querySelector<HTMLElement>(".web-design-underlines");
-    const studioFolder = webDesignSection?.querySelector<HTMLElement>(".web-design-item");
+    const studioFolders = Array.from(
+      webDesignSection?.querySelectorAll<HTMLElement>(".web-design-item") ?? [],
+    );
     const studioLetters = Array.from(
       webDesignSection?.querySelectorAll<HTMLElement>(".web-design-letter") ?? [],
     );
@@ -830,8 +832,8 @@ function AboutView() {
     if (studioUnderlines) {
       gsap.set(studioUnderlines, { autoAlpha: prefersReducedMotion ? 1 : 0 });
     }
-    if (studioFolder) {
-      gsap.set(studioFolder, {
+    if (studioFolders.length) {
+      gsap.set(studioFolders, {
         autoAlpha: prefersReducedMotion ? 1 : 0,
         pointerEvents: prefersReducedMotion ? "auto" : "none",
       });
@@ -1048,8 +1050,8 @@ function AboutView() {
         const ready = scatter >= 1;
         if (studioHeadingWrap) gsap.set(studioHeadingWrap, { autoAlpha: ready ? 1 : 0 });
         if (studioUnderlines) gsap.set(studioUnderlines, { autoAlpha: ready ? 1 : 0 });
-        if (studioFolder) {
-          gsap.set(studioFolder, {
+        if (studioFolders.length) {
+          gsap.set(studioFolders, {
             autoAlpha: ready ? 1 : 0,
             pointerEvents: ready ? "auto" : "none",
           });
@@ -1101,16 +1103,20 @@ function AboutView() {
             );
           }
         }
-        if (studioFolder) {
-          studioTl.to(studioFolder, {
+        if (studioFolders.length) {
+          studioTl.to(studioFolders, {
             autoAlpha: 1,
             duration: 0.6,
             ease: "power2.out",
             onStart: () => {
-              studioFolder.style.pointerEvents = "auto";
+              studioFolders.forEach((el) => {
+                el.style.pointerEvents = "auto";
+              });
             },
             onReverseComplete: () => {
-              studioFolder.style.pointerEvents = "none";
+              studioFolders.forEach((el) => {
+                el.style.pointerEvents = "none";
+              });
             },
           });
         }
@@ -1435,11 +1441,13 @@ function AboutView() {
           node.style.removeProperty("transform");
         });
       }
-      if (studioFolder) {
-        gsap.killTweensOf(studioFolder);
-        studioFolder.style.removeProperty("opacity");
-        studioFolder.style.removeProperty("visibility");
-        studioFolder.style.removeProperty("pointer-events");
+      if (studioFolders.length) {
+        gsap.killTweensOf(studioFolders);
+        studioFolders.forEach((el) => {
+          el.style.removeProperty("opacity");
+          el.style.removeProperty("visibility");
+          el.style.removeProperty("pointer-events");
+        });
       }
       scrollContainer.removeEventListener("scroll", scheduleProgress);
       window.removeEventListener("resize", handleResize);
@@ -1942,15 +1950,26 @@ function AboutView() {
             <span className="web-design-line" />
           </span>
         </div>
-        <a
-          className="web-design-item"
-          href="https://web-design-dun-nu.vercel.app/"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <span className="web-design-title">MH Decorators</span>
-          <span className="web-design-type">Stage &amp; Flower Decorators (Web Design)</span>
-        </a>
+        <div className="web-design-items">
+          <a
+            className="web-design-item"
+            href="https://web-design-dun-nu.vercel.app/"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <span className="web-design-title">MH Decorators</span>
+            <span className="web-design-type">Stage &amp; Flower Decorators (Web Design)</span>
+          </a>
+          <a
+            className="web-design-item"
+            href="https://juice-web-eta.vercel.app/"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <span className="web-design-title">JUICE</span>
+            <span className="web-design-type">WEB DESIGN</span>
+          </a>
+        </div>
       </div>
     </section>
     <section className="contact-section" ref={contact} aria-label="Contact">
@@ -2354,6 +2373,7 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.portfolio-view::-webkit-scrollb
 @keyframes studio-underline-cycle{0%,100%{background-color:#F97316;box-shadow:0 0 8px #F97316}33%{background-color:#EF4444;box-shadow:0 0 8px #EF4444}66%{background-color:#22C55E;box-shadow:0 0 8px #22C55E}}
 @media(prefers-reduced-motion:reduce){.web-design-line,.studio-cursor-marker::after{animation:none}}
 .web-design-subtitle{position:absolute;inset:0;z-index:4;box-sizing:border-box;width:min(1120px,90vw);height:fit-content;margin:auto;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;text-shadow:none;filter:none;color:#93C5FD;font:400 clamp(38px,min(7.2vw,11vh),120px)/1.05 'Playfair Display',Georgia,serif;letter-spacing:normal;text-align:center;text-transform:uppercase;opacity:0;visibility:hidden;pointer-events:none}
+.web-design-items{display:flex;flex-direction:column;align-items:flex-start;gap:24px;width:100%}
 .web-design-item{box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.5rem;width:min(360px,100%);height:220px;margin:0;padding:1.5rem;border:1px solid rgba(245,239,220,.45);border-radius:14px;background:rgba(11,18,36,.94);color:#f5efdc;text-align:center;text-decoration:none;cursor:pointer;opacity:0;visibility:hidden;pointer-events:none;transition:border-color .25s ease,transform .25s ease}
 .web-design-item:hover,.web-design-item:focus-visible{border-color:#2563EB;transform:translateY(-4px);outline:none}
 .web-design-title{color:#f5efdc;font:700 28px/1.2 "Bebas Neue",Impact,sans-serif;letter-spacing:.04em}
