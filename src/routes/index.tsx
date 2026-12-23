@@ -536,14 +536,19 @@ function AboutView() {
           });
       }
 
+      const offscreenAnimations: gsap.core.Animation[] = [];
       if (floatCard) {
-        gsap.fromTo(
-          floatCard,
-          { y: 6, rotation: -1.5 },
-          { y: -6, rotation: 1.5, duration: 2, ease: "sine.inOut", repeat: -1, yoyo: true },
+        offscreenAnimations.push(
+          gsap.fromTo(
+            floatCard,
+            { y: 6, rotation: -1.5 },
+            { y: -6, rotation: 1.5, duration: 2, ease: "sine.inOut", repeat: -1, yoyo: true },
+          ),
         );
       }
-      if (ring) gsap.to(ring, { rotation: 360, duration: 4, ease: "none", repeat: -1 });
+      if (ring) {
+        offscreenAnimations.push(gsap.to(ring, { rotation: 360, duration: 4, ease: "none", repeat: -1 }));
+      }
 
       if (cardFrame && scratchCanvas && scratchFront) {
         const frontContext = scratchCanvas.getContext("2d");
@@ -677,6 +682,7 @@ function AboutView() {
         };
 
         const colorCycle = gsap.timeline({ repeat: -1 });
+        offscreenAnimations.push(colorCycle);
         colorCycle
           .to({}, { duration: 4 / 3 })
           .call(() => {
@@ -714,6 +720,18 @@ function AboutView() {
           scratchCanvas.removeEventListener("pointercancel", onPointerEnd);
         };
       }
+      const syncAboutOffscreen = () => {
+        const offscreen = element.classList.contains("is-offscreen");
+        offscreenAnimations.forEach((anim) => anim.paused(offscreen));
+      };
+      const classObserver = new MutationObserver(syncAboutOffscreen);
+      classObserver.observe(element, { attributes: true, attributeFilter: ["class"] });
+      syncAboutOffscreen();
+      const prevCleanup = cleanupScratch;
+      cleanupScratch = () => {
+        classObserver.disconnect();
+        prevCleanup();
+      };
     }, element);
     return () => {
       cleanupScratch();
@@ -743,6 +761,7 @@ function AboutView() {
     const power2In = gsap.parseEase("power2.in");
     const power2Out = gsap.parseEase("power2.out");
     const power2InOut = gsap.parseEase("power2.inOut");
+    const power1InOut = gsap.parseEase("power1.inOut");
     const sineInOut = gsap.parseEase("sine.inOut");
     const scatterRotations = [-18, 12, -8, 15, -14, 19, -11, 9, -16, 17];
     const windDirections: Array<readonly [number, number]> = [
@@ -762,9 +781,6 @@ function AboutView() {
     const gridStage = section.querySelector<HTMLElement>(".cert-sticky-stage");
     const webDesignSection = section.nextElementSibling as HTMLElement | null;
     const contactSection = webDesignSection?.nextElementSibling as HTMLElement | null;
-    const studioDimOverlay = webDesignSection?.querySelector<HTMLElement>(".studio-dim-overlay");
-    const contactBookShadow = contactSection?.querySelector<HTMLElement>(".contact-book-shadow");
-    const contactBookCover = contactSection?.querySelector<HTMLElement>(".contact-book-cover");
     const studioSubtitle = webDesignSection?.querySelector<HTMLElement>(".web-design-subtitle");
     const studioHeadingWrap =
       webDesignSection?.querySelector<HTMLElement>(".web-design-heading-wrap");
@@ -786,23 +802,20 @@ function AboutView() {
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const gridCells = Array.from(section.querySelectorAll<HTMLElement>(".cert-grid-cell"));
-    let maxProgress = 0;
+    let certProgress = 0;
     let studioRevealStarted = prefersReducedMotion;
-    let studioReversed = false;
+    let studioFixed = prefersReducedMotion;
     let studioTl: gsap.core.Timeline | null = null;
-    let scrollRafId = 0;
     let resizeRafId = 0;
     let isDisposed = false;
     const objectUrls: string[] = [];
-    const lastShadowStates = new Array<string>(papers.length).fill("");
     const lastWillChanges = new Array<string>(papers.length).fill("");
     let lastFrameWillChange = "";
-    let lastContactWillChange = "";
-    let lastCoverWillChange = "";
     let lastStudioWillChange = "";
-    let lastStudioTop = -1;
+    let lastContactWillChange = "";
+    let lastTransitioning = false;
+    let fadeProgress = 0;
     let papersSettledHidden = false;
-    let bookProgress = 0;
     let latestScatter = 0;
 
     if (studioSubtitle) {
@@ -897,6 +910,9 @@ function AboutView() {
         paper.style.width = `${panelWidth}px`;
         paper.style.height = `${panelHeight}px`;
       });
+      if (webDesignSection) {
+        webDesignSection.style.top = `${maxWebDesignTop}px`;
+      }
     };
 
     const preparePaperTexture = async (paper: HTMLImageElement, index: number) => {
@@ -951,53 +967,37 @@ function AboutView() {
       return { paper, onLoad };
     });
 
-    const applyProgress = () => {
+    const applyCertProgress = (progress: number) => {
+      const clamped = Math.min(1, Math.max(0, progress));
       const scrollTop = scrollContainer.scrollTop;
-      const { certStart, travelDistance, totalScrollDistance, stageWidth, stageHeight, cells } =
-        layout;
-      const flyScrollDistance = totalScrollDistance * (10 / 15);
-      const currentProgress = Math.min(
-        1,
-        Math.max(0, (scrollTop - certStart) / flyScrollDistance),
-      );
-      maxProgress = Math.max(maxProgress, currentProgress);
+      const { certStart, travelDistance, stageWidth, stageHeight, cells } = layout;
 
-      const spreadStart = flyScrollDistance;
-      const spreadRange = totalScrollDistance * (2.2 / 15);
-      const rawSpread = Math.min(
-        1,
-        Math.max(0, (scrollTop - certStart - spreadStart) / Math.max(1, spreadRange)),
-      );
-      const spread = maxProgress >= 1 ? power2Out(rawSpread) : 0;
-
-      const eraseStart = spreadStart;
+      const flyEnd = 10 / 13.2;
+      const spreadRange = 1.8 / 13.2;
       const eraseRange = spreadRange * 0.85;
-      const rawErase = Math.min(
-        1,
-        Math.max(0, (scrollTop - certStart - eraseStart) / Math.max(1, eraseRange)),
-      );
-      const erase = maxProgress >= 1 ? power2InOut(rawErase) : 0;
+      const scatterStart = flyEnd + spreadRange * 0.75;
+      const scatterRange = 1 - scatterStart;
+
+      const currentProgress = Math.min(1, Math.max(0, clamped / flyEnd));
+      const rawSpread = Math.min(1, Math.max(0, (clamped - flyEnd) / spreadRange));
+      const spread = power2Out(rawSpread);
+      const rawErase = Math.min(1, Math.max(0, (clamped - flyEnd) / eraseRange));
+      const erase = power2InOut(rawErase);
+      const rawScatter = Math.min(1, Math.max(0, (clamped - scatterStart) / scatterRange));
+      const scatter = power2In(rawScatter);
+
       if (frameChrome) {
         const nextFrameWillChange = erase > 0 && erase < 1 ? "transform, opacity" : "auto";
         if (lastFrameWillChange !== nextFrameWillChange) {
           lastFrameWillChange = nextFrameWillChange;
           frameChrome.style.willChange = nextFrameWillChange;
         }
+        const frameScale = 1 - 0.08 * erase;
         frameChrome.style.visibility = erase >= 1 ? "hidden" : "visible";
-        gsap.set(frameChrome, {
-          opacity: 1 - erase,
-          scale: 1 - 0.08 * erase,
-          force3D: true,
-        });
+        frameChrome.style.opacity = `${(1 - erase).toFixed(3)}`;
+        frameChrome.style.transform = `translate3d(0, 0, 0) scale3d(${frameScale.toFixed(4)}, ${frameScale.toFixed(4)}, 1)`;
       }
 
-      const scatterStart = spreadStart + spreadRange;
-      const scatterRange = Math.max(1, totalScrollDistance - scatterStart);
-      const rawScatter = Math.min(
-        1,
-        Math.max(0, (scrollTop - certStart - scatterStart) / Math.max(1, scatterRange)),
-      );
-      const scatter = maxProgress >= 1 && rawSpread >= 1 ? power2In(rawScatter) : 0;
       if (gridStage) {
         gridStage.style.setProperty("--wall-opacity", `${(1 - scatter).toFixed(3)}`);
         gridStage.style.visibility = scatter >= 1 ? "hidden" : "visible";
@@ -1006,13 +1006,12 @@ function AboutView() {
       latestScatter = scatter;
       const { maxWebDesignTop, viewportHeight } = layout;
 
+      const isSentencePaused = studioRevealStarted && !studioFixed && scatter >= 0.6;
+      document.body.classList.toggle("studio-sentence-active", isSentencePaused);
+
       if (webDesignSection && scatter < 1) {
         const showStudio = scatter > 0;
-        const studioEnter = maxProgress >= 1 && rawSpread >= 1 ? power2Out(rawScatter) : 0;
-        if (lastStudioTop !== maxWebDesignTop) {
-          lastStudioTop = maxWebDesignTop;
-          webDesignSection.style.top = `${maxWebDesignTop}px`;
-        }
+        const studioEnter = power2Out(rawScatter);
         const nextStudioWillChange = showStudio ? "transform, opacity" : "auto";
         if (lastStudioWillChange !== nextStudioWillChange) {
           lastStudioWillChange = nextStudioWillChange;
@@ -1030,24 +1029,22 @@ function AboutView() {
           pinShift !== 0 || riseShift !== 0
             ? `translate3d(0, ${(pinShift + riseShift).toFixed(1)}px, 0)`
             : "none";
-        if (studioDimOverlay) studioDimOverlay.style.opacity = "0";
-      }
-
-      if (scatter < 1 && contactSection) {
-        contactSection.classList.remove("contact-in-view");
-        contactSection.style.opacity = "0";
-        contactSection.style.visibility = "hidden";
-        contactSection.style.pointerEvents = "none";
-        if (lastContactWillChange !== "auto") {
-          lastContactWillChange = "auto";
-          contactSection.style.willChange = "auto";
+        if (contactSection) {
+          contactSection.classList.remove("contact-in-view");
+          contactSection.style.opacity = "0";
+          contactSection.style.visibility = "visible";
+          contactSection.style.pointerEvents = "none";
+          if (lastContactWillChange !== "auto") {
+            lastContactWillChange = "auto";
+            contactSection.style.willChange = "auto";
+          }
         }
-      } else if (scatter >= 1) {
-        applyBookProgress(bookProgress);
+      } else if (webDesignSection && scatter >= 1) {
+        applyFadeProgress(fadeProgress);
       }
 
       if (prefersReducedMotion) {
-        const ready = scatter >= 1;
+        const ready = scatter >= 0.6;
         if (studioHeadingWrap) gsap.set(studioHeadingWrap, { autoAlpha: ready ? 1 : 0 });
         if (studioUnderlines) gsap.set(studioUnderlines, { autoAlpha: ready ? 1 : 0 });
         if (studioFolders.length) {
@@ -1056,10 +1053,19 @@ function AboutView() {
             pointerEvents: ready ? "auto" : "none",
           });
         }
-      } else if (studioSubtitle && scatter >= 1 && !studioRevealStarted) {
+      } else if (studioSubtitle && scatter >= 0.6 && !studioRevealStarted) {
         studioRevealStarted = true;
-        studioReversed = false;
-        studioTl = gsap.timeline();
+        studioFixed = false;
+        document.body.classList.add("studio-sentence-active");
+        studioTl = gsap.timeline({
+          onComplete: () => {
+            studioFixed = true;
+            document.body.classList.remove("studio-sentence-active");
+            if (webDesignSection && latestScatter >= 1 && fadeProgress <= 0.01) {
+              webDesignSection.classList.add("studio-in-view");
+            }
+          },
+        });
         studioTl.set(studioSubtitle, { autoAlpha: 1 });
         if (studioLetters.length) {
           studioTl.to(studioLetters, {
@@ -1071,11 +1077,11 @@ function AboutView() {
             force3D: true,
           });
         }
-        // Hold full sentence in the centre for 1.5 seconds, then fade out and remove
-        studioTl.to({}, { duration: 1.5 });
+        // Hold full sentence in the centre for ~0.2 seconds, then fade out
+        studioTl.to({}, { duration: 0.2 });
         studioTl.to(studioSubtitle, {
           autoAlpha: 0,
-          duration: 0.8,
+          duration: 0.45,
           ease: "power2.inOut",
         });
         // Typewriter reveal for FROM THE STUDIO in the top-left corner after sentence removal
@@ -1120,14 +1126,6 @@ function AboutView() {
             },
           });
         }
-      } else if (studioRevealStarted && studioTl) {
-        if (scatter < 1 && !studioReversed) {
-          studioReversed = true;
-          studioTl.timeScale(2.5).reverse();
-        } else if (scatter >= 1 && studioReversed) {
-          studioReversed = false;
-          studioTl.timeScale(1).play();
-        }
       }
       aboutElement.style.visibility = scatter > 0 ? "hidden" : "visible";
       aboutElement.classList.toggle("is-offscreen", scrollTop >= certStart);
@@ -1140,7 +1138,8 @@ function AboutView() {
             lastWillChanges[index] = "auto";
             paper.style.willChange = "auto";
           }
-          gsap.set(paper, { autoAlpha: 0 });
+          paper.style.opacity = "0";
+          paper.style.visibility = "hidden";
         });
         return;
       }
@@ -1160,28 +1159,17 @@ function AboutView() {
         const dirSign = index % 2 === 0 ? 1 : -1;
 
         const stepStart = index * stepSize;
-        const localProgress = Math.min(1, Math.max(0, (maxProgress - stepStart) / stepSize));
+        const localProgress = Math.min(1, Math.max(0, (currentProgress - stepStart) / stepSize));
 
         if (localProgress <= 0) {
           if (lastWillChanges[index] !== "auto") {
             lastWillChanges[index] = "auto";
             paper.style.willChange = "auto";
           }
-          if (lastShadowStates[index] !== "none") {
-            lastShadowStates[index] = "none";
-            paper.style.boxShadow = "0 0 0 rgba(0, 0, 0, 0)";
-          }
-          gsap.set(paper, {
-            xPercent: -50,
-            yPercent: -50,
-            x: originX,
-            y: originY,
-            scale: 1,
-            rotation: dirSign * 9,
-            autoAlpha: 0,
-            force3D: true,
-            zIndex: index + 2,
-          });
+          paper.style.opacity = "0";
+          paper.style.visibility = "hidden";
+          paper.style.zIndex = `${index + 2}`;
+          paper.style.transform = `translate3d(calc(-50% + ${originX.toFixed(1)}px), calc(-50% + ${originY.toFixed(1)}px), 0) scale3d(1, 1, 1) rotate(${(dirSign * 9).toFixed(2)}deg)`;
           return;
         }
 
@@ -1225,150 +1213,112 @@ function AboutView() {
           paper.style.willChange = nextWillChange;
         }
 
-        const nextShadowState = spread >= 1 ? "none" : attached ? "attached" : "flying";
-        if (lastShadowStates[index] !== nextShadowState) {
-          lastShadowStates[index] = nextShadowState;
-          paper.style.boxShadow =
-            nextShadowState === "none"
-              ? "0 0 0 rgba(0, 0, 0, 0)"
-              : nextShadowState === "attached"
-                ? "0 14px 32px rgba(0, 0, 0, 0.42), 0 4px 10px rgba(0, 0, 0, 0.28)"
-                : "0 18px 34px rgba(0, 0, 0, 0.26), 0 6px 14px rgba(0, 0, 0, 0.16)";
-        }
+        const outX = scatter > 0 ? scatterX : spread >= 1 ? gridX : attached && spread === 0 ? 0 : nextX;
+        const outY = scatter > 0 ? scatterY : spread >= 1 ? gridY : attached && spread === 0 ? 0 : nextY;
+        const outScale = spread >= 1 ? targetScale : attached && spread === 0 ? 1 : nextScale;
+        const outRot =
+          scatter > 0
+            ? scatterRot
+            : spread > 0
+              ? paperRotation * (1 - spread)
+              : paperRotation;
+        const outOpacity = scatter > 0 ? scatterOpacity : 1;
 
-        gsap.set(paper, {
-          xPercent: -50,
-          yPercent: -50,
-          x: scatter > 0 ? scatterX : spread >= 1 ? gridX : attached && spread === 0 ? 0 : nextX,
-          y: scatter > 0 ? scatterY : spread >= 1 ? gridY : attached && spread === 0 ? 0 : nextY,
-          scale: spread >= 1 ? targetScale : attached && spread === 0 ? 1 : nextScale,
-          rotation:
-            scatter > 0
-              ? scatterRot
-              : spread > 0
-                ? paperRotation * (1 - spread)
-                : paperRotation,
-          autoAlpha: scatter > 0 ? scatterOpacity : 1,
-          force3D: true,
-          zIndex: index + 2,
-        });
+        paper.style.zIndex = `${index + 2}`;
+        paper.style.opacity = `${outOpacity.toFixed(3)}`;
+        paper.style.visibility = outOpacity > 0.001 ? "visible" : "hidden";
+        paper.style.transform = `translate3d(calc(-50% + ${outX.toFixed(1)}px), calc(-50% + ${outY.toFixed(1)}px), 0) scale3d(${outScale.toFixed(4)}, ${outScale.toFixed(4)}, 1) rotate(${outRot.toFixed(2)}deg)`;
       });
     };
 
-    const applyBookProgress = (rawBook: number) => {
+    const applyFadeProgress = (rawProgress: number) => {
       if (latestScatter < 1) return;
-      const scrollTop = scrollContainer.scrollTop;
-      const { maxWebDesignTop, viewportHeight } = layout;
-      const book = power2InOut(Math.min(1, Math.max(0, rawBook)));
+      const t = Math.min(1, Math.max(0, rawProgress));
+      const isTransitioning = !prefersReducedMotion && t > 0 && t < 1;
+
+      if (lastTransitioning !== isTransitioning) {
+        lastTransitioning = isTransitioning;
+        document.body.classList.toggle("studio-transitioning", isTransitioning);
+      }
+      if (studioRevealStarted && !studioFixed) {
+        document.body.classList.toggle("studio-sentence-active", t <= 0.05);
+      }
 
       if (webDesignSection) {
-        const showStudio = prefersReducedMotion ? rawBook <= 0 : book < 1;
-        if (lastStudioTop !== maxWebDesignTop) {
-          lastStudioTop = maxWebDesignTop;
-          webDesignSection.style.top = `${maxWebDesignTop}px`;
-        }
-        const nextStudioWillChange =
-          !prefersReducedMotion && book > 0 && book < 1 ? "transform, opacity" : "auto";
+        const showStudio = prefersReducedMotion ? t <= 0 : t < 0.65;
+        const studioSettledInView = showStudio && studioFixed && t <= 0.01;
+        const studioAlpha = prefersReducedMotion
+          ? showStudio
+            ? 1
+            : 0
+          : 1 - power1InOut(Math.min(1, t / 0.65));
+        const nextStudioWillChange = isTransitioning ? "opacity" : "auto";
         if (lastStudioWillChange !== nextStudioWillChange) {
           lastStudioWillChange = nextStudioWillChange;
           webDesignSection.style.willChange = nextStudioWillChange;
         }
-        const pinShift =
-          !prefersReducedMotion && book > 0 && book < 1 ? scrollTop - maxWebDesignTop : 0;
-        webDesignSection.classList.toggle("studio-in-view", showStudio);
+        webDesignSection.classList.toggle("studio-in-view", studioSettledInView);
         webDesignSection.style.zIndex = showStudio ? "2" : "1";
-        webDesignSection.style.opacity = showStudio ? "1" : "0";
-        webDesignSection.style.visibility = showStudio ? "visible" : "hidden";
-        webDesignSection.style.pointerEvents = book <= 0 ? "auto" : "none";
-        webDesignSection.style.transform =
-          pinShift !== 0 ? `translate3d(0, ${pinShift.toFixed(1)}px, 0)` : "none";
-        if (studioDimOverlay) {
-          studioDimOverlay.style.opacity =
-            book > 0 && book < 1 && !prefersReducedMotion ? `${book.toFixed(3)}` : "0";
-        }
+        webDesignSection.style.opacity = `${studioAlpha.toFixed(3)}`;
+        // Keep Studio visible in the layer tree across Studio<->Contact to avoid reverse-scroll repaints
+        webDesignSection.style.visibility = "visible";
+        webDesignSection.style.pointerEvents = t <= 0.05 ? "auto" : "none";
+        webDesignSection.style.transform = "none";
       }
 
       if (contactSection) {
-        const showContact = prefersReducedMotion ? rawBook > 0 : book > 0;
-        contactSection.classList.toggle("contact-in-view", showContact);
-        const isAnimating = !prefersReducedMotion && showContact && book < 1;
-        const nextContactWillChange = isAnimating ? "transform, opacity" : "auto";
+        const showContact = prefersReducedMotion ? t > 0 : t > 0.2;
+        const contactSettled = showContact && (prefersReducedMotion || t >= 0.99);
+        const contactAlpha = prefersReducedMotion
+          ? showContact
+            ? 1
+            : 0
+          : power1InOut(Math.min(1, Math.max(0, (t - 0.2) / 0.65)));
+        const nextContactWillChange = isTransitioning ? "opacity" : "auto";
         if (lastContactWillChange !== nextContactWillChange) {
           lastContactWillChange = nextContactWillChange;
           contactSection.style.willChange = nextContactWillChange;
         }
-        const pinnedBase =
-          showContact && (scrollTop < maxWebDesignTop + viewportHeight || isAnimating)
-            ? scrollTop - (maxWebDesignTop + viewportHeight)
-            : 0;
-        const riseOffset = isAnimating ? (1 - book) * (viewportHeight * 0.34) : 0;
-        const contactOpacity = prefersReducedMotion
-          ? showContact
-            ? 1
-            : 0
-          : showContact
-            ? Math.min(1, book * 4)
-            : 0;
-        contactSection.style.zIndex = "5";
-        contactSection.style.opacity = `${contactOpacity.toFixed(3)}`;
-        contactSection.style.visibility = showContact ? "visible" : "hidden";
+        contactSection.classList.toggle("contact-in-view", contactSettled);
+        contactSection.style.zIndex = "3";
+        contactSection.style.opacity = `${contactAlpha.toFixed(3)}`;
+        contactSection.style.visibility = "visible";
         contactSection.style.pointerEvents =
-          showContact && (prefersReducedMotion || book >= 0.85) ? "auto" : "none";
-        contactSection.style.transformOrigin = "center bottom";
-        contactSection.style.transform =
-          pinnedBase !== 0 || riseOffset !== 0
-            ? `translate3d(0, ${(pinnedBase + riseOffset).toFixed(1)}px, 0)`
-            : "";
-
-        if (contactBookCover) {
-          const coverVisible = isAnimating && book < 0.85;
-          const coverWillChange = coverVisible ? "transform, opacity" : "auto";
-          if (lastCoverWillChange !== coverWillChange) {
-            lastCoverWillChange = coverWillChange;
-            contactBookCover.style.willChange = coverWillChange;
-          }
-          const coverTiltX = isAnimating ? 75 * (1 - book) : 0;
-          const coverOpacity = isAnimating ? Math.max(0, 1 - book * 1.25) : 0;
-          contactBookCover.style.opacity = `${coverOpacity.toFixed(3)}`;
-          contactBookCover.style.visibility = coverVisible ? "visible" : "hidden";
-          contactBookCover.style.transform = coverVisible
-            ? `perspective(1200px) rotateX(${coverTiltX.toFixed(2)}deg)`
-            : "none";
-        }
-        if (contactBookShadow) {
-          const shadowOpacity = isAnimating ? Math.max(0, 1 - book * 1.15) : 0;
-          contactBookShadow.style.opacity = `${shadowOpacity.toFixed(3)}`;
-        }
+          showContact && (prefersReducedMotion || t >= 0.85) ? "auto" : "none";
+        contactSection.style.transform = "none";
       }
     };
 
     gsap.registerPlugin(ScrollTrigger);
-    const bookTrigger = ScrollTrigger.create({
+    const certTrigger = ScrollTrigger.create({
+      scroller: scrollContainer,
+      start: () => layout.certStart,
+      end: () => layout.certStart + layout.totalScrollDistance,
+      scrub: prefersReducedMotion ? false : 0.6,
+      invalidateOnRefresh: true,
+      onUpdate: (self) => {
+        certProgress = self.progress;
+        applyCertProgress(self.progress);
+      },
+    });
+    const fadeTrigger = ScrollTrigger.create({
       scroller: scrollContainer,
       start: () => layout.maxWebDesignTop,
       end: () => layout.maxWebDesignTop + Math.max(1, layout.viewportHeight),
       scrub: prefersReducedMotion ? false : 0.6,
       invalidateOnRefresh: true,
       onUpdate: (self) => {
-        bookProgress = self.progress;
-        applyBookProgress(self.progress);
+        fadeProgress = self.progress;
+        applyFadeProgress(self.progress);
       },
     });
-
-    const scheduleProgress = () => {
-      if (scrollRafId !== 0) return;
-      scrollRafId = window.requestAnimationFrame(() => {
-        scrollRafId = 0;
-        applyProgress();
-      });
-    };
 
     const handleResize = () => {
       if (resizeRafId !== 0) return;
       resizeRafId = window.requestAnimationFrame(() => {
         resizeRafId = 0;
         measureLayout();
-        applyProgress();
+        applyCertProgress(certProgress);
         ScrollTrigger.refresh();
       });
     };
@@ -1379,14 +1329,14 @@ function AboutView() {
         void preparePaperTexture(paper, index);
       }
     });
-    applyProgress();
+    applyCertProgress(certProgress);
     ScrollTrigger.refresh();
-    scrollContainer.addEventListener("scroll", scheduleProgress, { passive: true });
     window.addEventListener("resize", handleResize);
     return () => {
       isDisposed = true;
-      bookTrigger.kill();
-      if (scrollRafId !== 0) window.cancelAnimationFrame(scrollRafId);
+      document.body.classList.remove("studio-transitioning", "studio-sentence-active");
+      certTrigger.kill();
+      fadeTrigger.kill();
       if (resizeRafId !== 0) window.cancelAnimationFrame(resizeRafId);
       paperLoadHandlers.forEach(({ paper, onLoad }) => {
         paper.removeEventListener("load", onLoad);
@@ -1449,7 +1399,6 @@ function AboutView() {
           el.style.removeProperty("pointer-events");
         });
       }
-      scrollContainer.removeEventListener("scroll", scheduleProgress);
       window.removeEventListener("resize", handleResize);
     };
   }, []);
@@ -1555,19 +1504,22 @@ function AboutView() {
     const scrollContainer = about.current?.parentElement as HTMLElement | null;
     if (!contactElement || !scrollContainer) return;
 
-    const thankyouEl = contactElement.querySelector<HTMLElement>(".contact-thankyou");
-    const badgeEl = contactElement.querySelector<HTMLElement>(".contact-badge");
     const signatureEl = contactElement.querySelector<SVGSVGElement>(".contact-signature");
+    contactElement.querySelectorAll<HTMLImageElement>(".contact-icon-img").forEach((img) => {
+      if (img.complete) {
+        void img.decode().catch(() => {});
+      } else {
+        img.addEventListener(
+          "load",
+          () => {
+            void img.decode().catch(() => {});
+          },
+          { once: true },
+        );
+      }
+    });
     const signatureStrokes = Array.from(
       contactElement.querySelectorAll<SVGPathElement>(".contact-sig-stroke"),
-    );
-    const locationEl = contactElement.querySelector<HTMLElement>(".contact-location");
-    const copyrightEl = contactElement.querySelector<HTMLElement>(".contact-copyright");
-    const fadeNodes = [thankyouEl, badgeEl, locationEl, copyrightEl].filter(
-      (node): node is HTMLElement => Boolean(node),
-    );
-    const revealItems = Array.from(
-      contactElement.querySelectorAll<HTMLElement>(".contact-icon-link, .contact-resume-btn"),
     );
     const prefersReducedMotion =
       typeof window !== "undefined" &&
@@ -1578,18 +1530,15 @@ function AboutView() {
     );
 
     if (prefersReducedMotion) {
-      gsap.set(fadeNodes, { autoAlpha: 1, y: 0 });
       if (signatureEl) gsap.set(signatureEl, { autoAlpha: 1 });
       signatureStrokes.forEach((stroke, idx) => {
         const len = strokeLengths[idx] ?? 120;
         stroke.style.strokeDasharray = `${len}`;
         stroke.style.strokeDashoffset = "0";
       });
-      gsap.set(revealItems, { autoAlpha: 1, y: 0 });
       return;
     }
 
-    gsap.set(fadeNodes, { autoAlpha: 0, y: 12 });
     if (signatureEl) {
       gsap.set(signatureEl, { autoAlpha: 1 });
     }
@@ -1598,32 +1547,15 @@ function AboutView() {
       stroke.style.strokeDasharray = `${len}`;
       stroke.style.strokeDashoffset = `${len}`;
     });
-    gsap.set(revealItems, { autoAlpha: 0, y: 12 });
 
     let played = false;
-    let checkRafId = 0;
     let contactTl: gsap.core.Timeline | null = null;
     const triggerContactReveal = () => {
       if (played) return;
-      const vh = scrollContainer.clientHeight || window.innerHeight;
-      const scrollTop = scrollContainer.scrollTop;
-      const contactTop = contactElement.offsetTop;
-      if (vh <= 0 || scrollTop <= 0 || contactTop <= 0) return;
-      // Trigger only once the user has scrolled at least 55% onto the Contact page at the end
-      if (scrollTop + vh - contactTop < vh * 0.55) return;
-
       played = true;
-      scrollContainer.removeEventListener("scroll", scheduleCheck);
-      window.removeEventListener("resize", scheduleCheck);
 
-      contactTl = gsap.timeline();
-      if (thankyouEl) {
-        contactTl.to(thankyouEl, { autoAlpha: 1, y: 0, duration: 0.7, ease: "power2.out" }, 0);
-      }
-      if (badgeEl) {
-        contactTl.to(badgeEl, { autoAlpha: 1, y: 0, duration: 0.55, ease: "power2.out" }, 0.15);
-      }
       if (signatureStrokes.length) {
+        contactTl = gsap.timeline();
         const totalLen = strokeLengths.reduce((sum, len) => sum + len, 0) || 1;
         const drawTl = gsap.timeline({ paused: true });
         signatureStrokes.forEach((stroke, idx) => {
@@ -1634,54 +1566,30 @@ function AboutView() {
             ease: "none",
           });
         });
-        contactTl.to(
-          drawTl,
-          { progress: 1, duration: 2.5, ease: "power2.inOut" },
-          0.3,
-        );
-      }
-      if (locationEl) {
-        contactTl.to(
-          locationEl,
-          { autoAlpha: 1, y: 0, duration: 0.55, ease: "power2.out" },
-          0.55,
-        );
-      }
-      if (revealItems.length) {
-        contactTl.to(
-          revealItems,
-          {
-            autoAlpha: 1,
-            y: 0,
-            duration: 0.5,
-            stagger: 0.12,
-            ease: "power2.out",
-            clearProps: "transform",
-          },
-          0.4,
-        );
-      }
-      if (copyrightEl) {
-        contactTl.to(copyrightEl, { autoAlpha: 1, y: 0, duration: 0.5, ease: "power2.out" }, 0.7);
+        contactTl.to(drawTl, { progress: 1, duration: 2.5, ease: "power2.inOut" }, 0);
       }
     };
 
-    const scheduleCheck = () => {
-      if (played || checkRafId !== 0) return;
-      checkRafId = window.requestAnimationFrame(() => {
-        checkRafId = 0;
-        triggerContactReveal();
-      });
-    };
-
-    scrollContainer.addEventListener("scroll", scheduleCheck, { passive: true });
-    window.addEventListener("resize", scheduleCheck);
+    const contactViewTrigger = ScrollTrigger.create({
+      scroller: scrollContainer,
+      trigger: contactElement,
+      start: "top 95%",
+      end: "bottom top",
+      onToggle: (self) => {
+        contactElement.classList.toggle("contact-in-view", self.isActive);
+      },
+    });
+    const contactRevealTrigger = ScrollTrigger.create({
+      scroller: scrollContainer,
+      trigger: contactElement,
+      start: "top 45%",
+      once: true,
+      onEnter: triggerContactReveal,
+    });
     return () => {
-      if (checkRafId !== 0) window.cancelAnimationFrame(checkRafId);
-      scrollContainer.removeEventListener("scroll", scheduleCheck);
-      window.removeEventListener("resize", scheduleCheck);
+      contactViewTrigger.kill();
+      contactRevealTrigger.kill();
       contactTl?.kill();
-      gsap.killTweensOf(fadeNodes);
       if (signatureEl) {
         gsap.killTweensOf(signatureEl);
         signatureEl.style.removeProperty("opacity");
@@ -1691,12 +1599,6 @@ function AboutView() {
         gsap.killTweensOf(stroke);
         stroke.style.removeProperty("stroke-dasharray");
         stroke.style.removeProperty("stroke-dashoffset");
-      });
-      gsap.killTweensOf(revealItems);
-      [...fadeNodes, ...revealItems].forEach((node) => {
-        node.style.removeProperty("opacity");
-        node.style.removeProperty("visibility");
-        node.style.removeProperty("transform");
       });
     };
   }, []);
@@ -1920,7 +1822,6 @@ function AboutView() {
       </div>
     </section>
     <section className="web-design-section" aria-label="Web Design">
-      <div className="studio-dim-overlay" aria-hidden="true" />
       <p className="web-design-subtitle">
         {"Designing spaces that feel like a moment worth remembering"
           .split(" ")
@@ -2009,8 +1910,6 @@ function AboutView() {
       </div>
     </section>
     <section className="contact-section" ref={contact} aria-label="Contact">
-      <div className="contact-book-shadow" aria-hidden="true" />
-      <div className="contact-book-cover" aria-hidden="true" />
       <div className="contact-upper">
         <p className="contact-thankyou">Thank you for visiting</p>
         <div className="contact-badge">
@@ -2325,7 +2224,7 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.portfolio-view::-webkit-scrollb
 .mh-logo-btn:hover,.mh-logo-btn:focus-visible,.mh-logo-btn.is-open{transform:scale(1.05);outline:none}
 .mh-logo-svg{display:block;width:64px;height:64px;overflow:visible}
 .mh-logo-travel{stroke-dashoffset:0;animation:mh-logo-orbit 4s linear infinite}
-.app-header:not(.menu-ready) .mh-logo-travel{animation-play-state:paused}
+.app-header:not(.menu-ready) .mh-logo-travel,body.studio-transitioning .mh-logo-travel,body.studio-sentence-active .mh-logo-travel{animation-play-state:paused}
 @keyframes mh-logo-orbit{0%{stroke-dashoffset:0}100%{stroke-dashoffset:-169.65}}
 @media(prefers-reduced-motion:reduce){.mh-logo-travel{animation:none;display:none}}
 .mh-dropdown{position:absolute;top:calc(100% + 10px);right:0;display:flex;flex-direction:column;gap:2px;min-width:176px;padding:8px;border:1px solid #F5EFDC;border-radius:12px;background:#0B1224;box-shadow:0 16px 36px rgba(0,0,0,.55);opacity:0;visibility:hidden;transform:translateY(-6px);transition:opacity .2s ease,transform .2s ease,visibility .2s;pointer-events:none}
@@ -2356,7 +2255,7 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.portfolio-view::-webkit-scrollb
 .about-bridge-spot{position:absolute;top:50%;left:0;width:28px;height:6px;border-radius:999px;transform:translate(-50%,-50%);background:radial-gradient(ellipse at center,rgba(255,255,255,.92) 0%,currentColor 45%,transparent 78%);box-shadow:0 0 12px 2px currentColor;filter:brightness(1.3)}
 @keyframes about-bridge-color{0%,100%{color:#14B8A6}33.33%{color:#8B5CF6}66.67%{color:#F5D68A}}
 @keyframes about-bridge-shimmer{0%{transform:translate3d(0%,0,0)}100%{transform:translate3d(100%,0,0)}}
-.about-layout.is-offscreen .about-light-bridge,.about-layout.is-offscreen .about-bridge-runner{animation-play-state:paused}
+.about-layout.is-offscreen .about-light-bridge,.about-layout.is-offscreen .about-bridge-runner,.about-layout.is-offscreen .about-cursor-marker::after{animation-play-state:paused}
 @media(prefers-reduced-motion:reduce){.about-light-bridge,.about-bridge-runner{animation:none}.about-bridge-runner{transform:translate3d(50%,0,0)}}
 .about-heading{margin:0 0 42.5px;color:#1E293B;-webkit-text-fill-color:#1E293B;font:600 32px/42.5px 'Caveat',cursive;text-transform:uppercase;-webkit-text-stroke:0;text-shadow:.5px .5px 0 rgba(0,0,0,.15);filter:none;mix-blend-mode:multiply}
 .about-heading-letter,.about-type-char,.about-tagline-letter{opacity:0;visibility:hidden}
@@ -2377,13 +2276,13 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.portfolio-view::-webkit-scrollb
 .cert-frame-outer{box-sizing:content-box;width:fit-content;padding:24px;background:#C9A24A;border:2px solid #E8C27A}
 .cert-frame-panel{position:relative;box-sizing:border-box;width:min(640px,calc(100vw - 80px));aspect-ratio:640/452;background:#FBF6EC;box-shadow:0 0 0 3px #7A5A22}
 .cert-frame-panel::after{content:"";position:absolute;inset:12px;border:1px solid #C9A24A;pointer-events:none}
-.cert-section{align-items:start;min-height:950vh;margin-top:-100vh;position:relative;z-index:2;background:transparent;overflow:clip;pointer-events:none}
+.cert-section{align-items:start;min-height:860vh;margin-top:-100vh;position:relative;z-index:2;background:transparent;overflow:clip;pointer-events:none}
 .about-layout{position:sticky;top:0;z-index:1}
 .cert-frame-outer{position:relative;width:min(640px,calc(100vw - 80px));aspect-ratio:640/452;background:transparent;border-color:transparent}
 .cert-sticky-stage{position:sticky;top:0;display:grid;place-items:center;width:100vw;height:100vh;background:transparent;opacity:0;visibility:hidden;pointer-events:auto;clip-path:circle(0px at 50% 50%)}
 .cert-sticky-stage::before{content:"";position:absolute;inset:0;z-index:0;background:#2B1B10;opacity:var(--wall-opacity,1);pointer-events:none}
 .cert-grid{position:absolute;inset:0;display:grid;grid-template-columns:repeat(5,1fr);grid-template-rows:repeat(2,1fr);gap:0;width:100vw;height:100vh;pointer-events:none}
-.cert-frame-chrome{position:absolute;inset:-14px;z-index:1;box-sizing:border-box;padding:38px;background:#D4A545;border:0;box-shadow:0 0 28px rgba(245,214,138,.35),0 22px 48px rgba(58,40,18,.48);pointer-events:none;will-change:transform,opacity}
+.cert-frame-chrome{position:absolute;inset:-14px;z-index:1;box-sizing:border-box;padding:38px;background:#D4A545;border:0;box-shadow:0 12px 24px rgba(58,40,18,.35);pointer-events:none}
 .cert-frame-moulding{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
 .cert-frame-chrome .cert-frame-panel{position:relative;overflow:hidden;width:100%;height:100%;background:#FBF6EC;box-shadow:0 0 0 2px #6B4A14,inset 0 4px 12px rgba(107,74,20,.24),inset 0 0 22px rgba(212,165,69,.14)}
 .cert-frame-chrome .cert-frame-panel::after{inset:10px;border:1.2px solid #C9A24A;z-index:1}
@@ -2394,15 +2293,15 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.portfolio-view::-webkit-scrollb
 .cert-filigree{width:84px;height:84px}
 .cert-filigree.filigree-tr{top:10px;right:10px}
 .cert-filigree.filigree-bl{bottom:10px;left:10px}
-.cert-paper{position:absolute;top:50%;left:50%;z-index:2;box-sizing:border-box;display:block;border:6px solid #FFFFFF;background:transparent;object-fit:contain;image-rendering:high-quality;opacity:0;visibility:hidden;pointer-events:none}
+.cert-paper{position:absolute;top:50%;left:50%;z-index:2;box-sizing:border-box;display:block;border:6px solid #FFFFFF;background:transparent;box-shadow:0 8px 18px rgba(0,0,0,.28);object-fit:contain;image-rendering:high-quality;opacity:0;visibility:hidden;pointer-events:none}
 .web-design-section{position:relative;z-index:2;box-sizing:border-box;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;width:100%;min-height:60vh;padding:60px clamp(1.5rem,5vw,5rem) 2rem;background:#000000;color:#f5efdc;font-family:"Bebas Neue",Impact,sans-serif;text-transform:uppercase}
-.studio-dim-overlay{position:absolute;inset:0;z-index:8;background:linear-gradient(180deg,rgba(0,0,0,.18) 0%,rgba(0,0,0,.45) 60%,rgba(0,0,0,.72) 100%);opacity:0;pointer-events:none}
 .web-design-inner{position:relative;z-index:3;display:flex;flex-direction:column;align-items:flex-start;gap:2rem;width:min(1120px,100%);margin:0 auto;text-align:left}
 .web-design-heading-wrap{width:fit-content;max-width:100%;opacity:0;visibility:hidden}
 .web-design-heading{margin:0;color:#F5EFDC;-webkit-text-fill-color:#F5EFDC;-webkit-text-stroke:2px #2563EB;paint-order:stroke fill;font:700 clamp(36px,6vw,64px)/1.1 "Bebas Neue",Impact,sans-serif;letter-spacing:.03em}
 .studio-heading-char{display:inline-block;opacity:0;visibility:hidden}
 .studio-cursor-marker{position:relative;display:inline-block;width:0;height:0;vertical-align:baseline;opacity:0;visibility:hidden}
 .studio-cursor-marker::after{position:absolute;bottom:-.05em;left:2px;width:3px;height:.95em;background:#2563EB;content:"";animation:about-caret .8s steps(2,start) infinite}
+.web-design-section:not(.studio-in-view) .studio-cursor-marker::after{animation-play-state:paused}
 .web-design-underlines{display:flex;flex-direction:column;gap:3px;width:100%;margin-top:8px;opacity:0;visibility:hidden}
 .web-design-line{display:block;width:100%;height:2px;border-radius:999px;background-color:#F97316;box-shadow:0 0 8px #F97316;animation:studio-underline-cycle 6s ease-in-out infinite;animation-play-state:paused}
 .web-design-section.studio-in-view .web-design-line{animation-play-state:running}
@@ -2420,6 +2319,7 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.portfolio-view::-webkit-scrollb
 .web-design-border-svg{position:absolute;inset:-3px;width:calc(100% + 6px);height:calc(100% + 6px);overflow:visible;pointer-events:none}
 .web-design-border-light{fill:none;stroke:var(--folder-light,#FF6B6B);stroke-width:3;stroke-linecap:round;stroke-dasharray:54 946;stroke-dashoffset:0;filter:drop-shadow(0 0 4px var(--folder-hover,#EF4444));animation:studio-folder-orbit 4s linear infinite;animation-play-state:paused}
 .web-design-section.studio-in-view .web-design-border-light{animation-play-state:running}
+.web-design-section:not(.studio-in-view) .web-design-border-light{filter:none}
 @keyframes studio-folder-orbit{0%{stroke-dashoffset:0}100%{stroke-dashoffset:-1000}}
 @media(prefers-reduced-motion:reduce){.web-design-border-light{animation:none;display:none}}
 .web-design-title{color:#f5efdc;font:700 28px/1.2 "Bebas Neue",Impact,sans-serif;letter-spacing:.04em}
@@ -2427,24 +2327,22 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.portfolio-view::-webkit-scrollb
 .web-design-section{position:absolute;top:0;left:0;z-index:1;width:100%;height:100vh;min-height:100vh;opacity:0;visibility:hidden;pointer-events:none}
 .web-design-word{display:inline-block;white-space:pre}
 .web-design-letter{display:inline-block}
-.contact-section{position:relative;z-index:3;box-sizing:border-box;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;width:100%;min-height:100vh;padding:2rem 10px 14px;border-bottom:2px solid rgba(245,239,220,.28);background:#000000;box-shadow:0 -18px 48px rgba(0,0,0,.65);color:#f5efdc;font-family:"Bebas Neue",Impact,sans-serif;transform-origin:center bottom;opacity:0;visibility:hidden;pointer-events:none}
-.contact-book-shadow{position:absolute;inset:0;z-index:8;background:linear-gradient(180deg,rgba(0,0,0,.12) 0%,rgba(0,0,0,.45) 55%,rgba(0,0,0,.85) 100%);opacity:0;pointer-events:none}
-.contact-book-cover{position:absolute;inset:0;z-index:9;border-top:2px solid rgba(245,239,220,.55);border-bottom:3px solid rgba(245,239,220,.4);background:linear-gradient(180deg,#0D1424 0%,#070B14 100%);box-shadow:0 -16px 40px rgba(0,0,0,.65);transform-origin:center bottom;backface-visibility:hidden;opacity:0;visibility:hidden;pointer-events:none}
+.contact-section{position:relative;z-index:3;box-sizing:border-box;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;width:100%;min-height:100vh;padding:2rem 10px 14px;border-bottom:2px solid rgba(245,239,220,.28);background:#000000;color:#f5efdc;font-family:"Bebas Neue",Impact,sans-serif}
 .contact-upper{display:flex;flex-direction:column;align-items:center;gap:1.15rem;margin:auto 0;padding:0 1rem;text-align:center}
-.contact-thankyou{margin:0;color:#F5EFDC;font:400 18px/1.4 'Playfair Display',Georgia,serif;letter-spacing:.02em;opacity:0;visibility:hidden}
-.contact-badge{display:inline-flex;align-items:center;gap:.55rem;padding:.45rem 1rem;border:1px solid rgba(245,239,220,.28);border-radius:999px;background:rgba(245,239,220,.05);color:#F5EFDC;font:400 14px/1.2 'Playfair Display',Georgia,serif;opacity:0;visibility:hidden}
+.contact-thankyou{margin:0;color:#F5EFDC;font:400 18px/1.4 'Playfair Display',Georgia,serif;letter-spacing:.02em}
+.contact-badge{display:inline-flex;align-items:center;gap:.55rem;padding:.45rem 1rem;border:1px solid rgba(245,239,220,.28);border-radius:999px;background:rgba(245,239,220,.05);color:#F5EFDC;font:400 14px/1.2 'Playfair Display',Georgia,serif}
 .contact-badge-dot{width:8px;height:8px;border-radius:50%;background:#22C55E;box-shadow:0 0 8px rgba(34,197,94,.8);animation:contact-dot-blink 1.2s ease-in-out infinite}
 .contact-section:not(.contact-in-view) .contact-badge-dot{animation-play-state:paused}
 @keyframes contact-dot-blink{0%,100%{opacity:1}50%{opacity:.25}}
 @media(prefers-reduced-motion:reduce){.contact-badge-dot{animation:none}}
-.contact-signature{display:block;width:min(440px,92vw);height:auto;margin:.25rem 0 0;overflow:visible;filter:drop-shadow(1px 1px 0 rgba(0,0,0,.3));opacity:0;visibility:hidden}
-.contact-location{margin:0;color:rgba(245,239,220,.7);font:500 14px/1.3 'Playfair Display',Georgia,serif;font-variant:small-caps;letter-spacing:.12em;opacity:0;visibility:hidden}
+.contact-signature{display:block;width:min(440px,92vw);height:auto;margin:.25rem 0 0;overflow:visible}
+.contact-location{margin:0;color:rgba(245,239,220,.7);font:500 14px/1.3 'Playfair Display',Georgia,serif;font-variant:small-caps;letter-spacing:.12em}
 .contact-row-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:30px;width:100%;margin-bottom:60px}
 .contact-group{display:flex;align-items:center;gap:14px}
-.contact-icon-link{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;width:56px;height:56px;overflow:hidden;border:4px solid #F97316;border-radius:50%;background:#000000;text-decoration:none;cursor:pointer;opacity:0;visibility:hidden;transition:transform .2s ease,border-color .2s ease}
+.contact-icon-link{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;width:56px;height:56px;overflow:hidden;border:4px solid #F97316;border-radius:50%;background:#000000;text-decoration:none;cursor:pointer;transition:transform .2s ease,border-color .2s ease}
 .contact-icon-link:hover,.contact-icon-link:focus-visible{border-color:#FB923C;transform:scale(1.08);outline:none}
 .contact-icon-img{display:block;width:100%;height:100%;object-fit:cover;object-position:center}
-.contact-resume-btn{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:10px 28px;border:1px solid #F5EFDC;border-radius:8px;background:transparent;color:#F5EFDC;font:700 20px/1 "Bebas Neue",Impact,sans-serif;letter-spacing:.06em;text-transform:uppercase;text-decoration:none;cursor:pointer;opacity:0;visibility:hidden;transition:background-color .2s ease,color .2s ease,transform .2s ease}
+.contact-resume-btn{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:10px 28px;border:1px solid #F5EFDC;border-radius:8px;background:transparent;color:#F5EFDC;font:700 20px/1 "Bebas Neue",Impact,sans-serif;letter-spacing:.06em;text-transform:uppercase;text-decoration:none;cursor:pointer;transition:background-color .2s ease,color .2s ease,transform .2s ease}
 .contact-resume-btn:hover,.contact-resume-btn:focus-visible{background:#F5EFDC;color:#000000;transform:scale(1.04);outline:none}
-.contact-copyright{margin:0;color:rgba(245,239,220,.6);font:400 12px/1.3 'Playfair Display',Georgia,serif;text-align:center;opacity:0;visibility:hidden}
+.contact-copyright{margin:0;color:rgba(245,239,220,.6);font:400 12px/1.3 'Playfair Display',Georgia,serif;text-align:center}
 `;
