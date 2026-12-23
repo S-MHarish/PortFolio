@@ -2374,8 +2374,13 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.portfolio-view::-webkit-scrollb
 @media(prefers-reduced-motion:reduce){.web-design-line,.studio-cursor-marker::after{animation:none}}
 .web-design-subtitle{position:absolute;inset:0;z-index:4;box-sizing:border-box;width:min(1120px,90vw);height:fit-content;margin:auto;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;text-shadow:none;filter:none;color:#93C5FD;font:400 clamp(38px,min(7.2vw,11vh),120px)/1.05 'Playfair Display',Georgia,serif;letter-spacing:normal;text-align:center;text-transform:uppercase;opacity:0;visibility:hidden;pointer-events:none}
 .web-design-items{display:flex;flex-direction:column;align-items:flex-start;gap:24px;width:100%}
-.web-design-item{box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.5rem;width:min(360px,100%);height:220px;margin:0;padding:1.5rem;border:1px solid rgba(245,239,220,.45);border-radius:14px;background:rgba(11,18,36,.94);color:#f5efdc;text-align:center;text-decoration:none;cursor:pointer;opacity:0;visibility:hidden;pointer-events:none;transition:border-color .25s ease,transform .25s ease}
-.web-design-item:hover,.web-design-item:focus-visible{border-color:#2563EB;transform:translateY(-4px);outline:none}
+.web-design-item{box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.5rem;width:min(360px,100%);height:220px;margin:0;padding:1.5rem;border:3px solid var(--folder-border,#B91C1C);border-radius:14px;background:var(--folder-bg,#3B0D0D);color:#f5efdc;text-align:center;text-decoration:none;cursor:pointer;opacity:0;visibility:hidden;pointer-events:none;transition:border-color .2s ease,transform .2s ease}
+.web-design-item:nth-child(5n+1){--folder-bg:#3B0D0D;--folder-border:#B91C1C;--folder-hover:#EF4444}
+.web-design-item:nth-child(5n+2){--folder-bg:#0B1B3B;--folder-border:#1D4ED8;--folder-hover:#3B82F6}
+.web-design-item:nth-child(5n+3){--folder-bg:#0B3B36;--folder-border:#0F766E;--folder-hover:#14B8A6}
+.web-design-item:nth-child(5n+4){--folder-bg:#2A0B3B;--folder-border:#7E22CE;--folder-hover:#A855F7}
+.web-design-item:nth-child(5n+5){--folder-bg:#3B2A0B;--folder-border:#B45309;--folder-hover:#F59E0B}
+.web-design-item:hover,.web-design-item:focus-visible{border-color:var(--folder-hover,#EF4444);transform:translateY(-4px);outline:none}
 .web-design-title{color:#f5efdc;font:700 28px/1.2 "Bebas Neue",Impact,sans-serif;letter-spacing:.04em}
 .web-design-type{color:rgba(245,239,220,.75);font:700 14px/1.3 "Bebas Neue",Impact,sans-serif;letter-spacing:.06em}
 .web-design-section{position:absolute;top:0;left:0;z-index:1;width:100%;height:100vh;min-height:100vh;opacity:0;visibility:hidden;pointer-events:none}
